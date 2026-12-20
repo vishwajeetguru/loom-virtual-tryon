@@ -35,38 +35,39 @@ function box(){
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v))
 const smooth=v=>{v=clamp(v);return v*v*(3-2*v)}
 let cloth,textureSource
-// Extend the material just inside the silhouette into its border.
-// This keeps white studio backgrounds from producing seams during warping.
+// Mark the exterior before filling it. Carry real cloth pixels into the edge
+// so both bilinear sampling and shoulder warps stay clear of the white matte.
 function extendMaterial(tex,bomber){
- const size=600*600,dist=new Uint16Array(size),queue=new Int32Array(size)
+ const count=600*600,valid=new Uint8Array(count),queue=new Int32Array(count)
  let end=0
- for(let n=0;n<size;n++){
-  const i=n*4
-  const outside=tex[i+3]<245||(bomber&&Math.min(tex[i],tex[i+1],tex[i+2])>216)
-  if(outside)queue[end++]=n
-  else dist[n]=65535
+ for(let i=0;i<count;i++){
+  const k=i*4
+  valid[i]=tex[k+3]>=250&&(!bomber||Math.min(tex[k],tex[k+1],tex[k+2])<195)?1:0
  }
- function visit(n,d){
-  if(dist[n]<=d)return
-  dist[n]=d;queue[end++]=n
+ const filled=new Uint8Array(count)
+ for(let i=0;i<count;i++){
+  if(!valid[i])continue
+  const x=i%600
+  if(x<5||x>594||i<3000||i>=count-3000)continue
+  if(!valid[i-5]||!valid[i+5]||!valid[i-3000]||!valid[i+3000]||
+     !valid[i-1803]||!valid[i-1797]||!valid[i+1803]||!valid[i+1797])continue
+  filled[i]=1;queue[end++]=i
+ }
+ function spread(to,from){
+  if(filled[to])return
+  filled[to]=1;queue[end++]=to
+  const k=to*4,j=from*4
+  tex[k]=tex[j];tex[k+1]=tex[j+1];tex[k+2]=tex[j+2]
+  tex[k+3]=255
  }
  for(let i=0;i<end;i++){
-  const n=queue[i],d=dist[n]+1
-  if(d>6)break
-  if(n%600)visit(n-1,d)
-  if(n%600!==599)visit(n+1,d)
-  if(n>=600)visit(n-600,d)
-  if(n<size-600)visit(n+600,d)
- }
- for(let i=end-1;i>=0;i--){
-  const n=queue[i],d=dist[n]
-  if(!d||d>=6)continue
-  const next=[n-1,n+1,n-600,n+600].find(m=>dist[m]>d)
-  if(next===undefined)continue
-  tex.copyWithin(n*4,next*4,next*4+3)
+  const n=queue[i]
+  if(n%600)spread(n-1,n)
+  if(n%600!==599)spread(n+1,n)
+  if(n>=600)spread(n-600,n)
+  if(n<count-600)spread(n+600,n)
  }
 }
-
 function texture(){
  if(textureSource===shirt)return cloth
  const c=sheet(600,600),g=c.getContext('2d')
@@ -102,8 +103,46 @@ async function prepareFabric(){
  finally{loadingFabric=false}
 }
 $('retry').onclick=()=>{segmenter?.close();segmenter=null;prepareFabric();prepareCoat()}
+// Known coordinates on the bundled 900px portrait. Only replace detection,
+// never the garment renderer. Other portraits must be measured independently.
+let stockPortrait=false,stockMask
+function calibrated(){return stockPortrait&&mode==='demo'&&source===model}
+function portraitMask(){
+ if(stockMask)return stockMask
+ const c=sheet(900,900),g=c.getContext('2d')
+ g.fillStyle='red'
+ g.beginPath()
+ g.moveTo(394,237)
+ g.bezierCurveTo(388,290,509,296,516,235)
+ g.bezierCurveTo(547,248,601,280,629,298)
+ g.bezierCurveTo(653,335,661,417,678,464)
+ g.quadraticCurveTo(644,486,586,484)
+ g.lineTo(584,473)
+ g.bezierCurveTo(584,552,596,602,610,761)
+ g.bezierCurveTo(582,790,319,795,287,771)
+ g.bezierCurveTo(298,696,329,547,324,473)
+ g.lineTo(320,484)
+ g.quadraticCurveTo(265,482,232,462)
+ g.bezierCurveTo(250,409,259,329,284,303)
+ g.lineTo(394,237)
+ g.fill()
+ const d=g.getImageData(0,0,900,900).data
+ stockMask=new Uint8Array(900*900)
+ for(let i=0;i<stockMask.length;i++){
+  const k=i*4,x=i%900,y=Math.floor(i/900)
+  const inside=d[k+3]>100
+  stockMask[i]=inside?4:y>440&&y<808&&x>215&&x<686?2:0
+ }
+ return stockMask
+}
+function portraitPoints(){
+ const p=Array.from({length:33},()=>({x:0,y:0,visibility:0}))
+ for(const [i,x,y] of [[11,305,320],[12,602,320],[13,260,537],[14,645,536],[15,243,758],[16,659,758],[19,263,858],[20,638,858],[23,343,688],[24,555,688]])
+  p[i]={x:x/900,y:y/900,visibility:1}
+ return p
+}
 function captureMask(w,h){
- const size=Math.min(1,(mode==='live'?384:640)/Math.max(w,h))
+ const size=Math.min(1,(mode==='live'?432:calibrated()?900:760)/Math.max(w,h))
  const sw=Math.max(1,Math.round(w*size)),sh=Math.max(1,Math.round(h*size))
  if(segmentInput.width!==sw||segmentInput.height!==sh){segmentInput.width=sw;segmentInput.height=sh}
  if(mode==='live'){
@@ -113,6 +152,7 @@ function captureMask(w,h){
  segCtx.save()
  if(mode==='live'){segCtx.translate(sw,0);segCtx.scale(-1,1)}
  segCtx.drawImage(mode==="live"?synced:source,0,0,sw,sh);segCtx.restore()
+ if(calibrated()){maskWidth=maskHeight=900;maskData=portraitMask();cacheKey=source;return}
  segmenter.segment(segmentInput,result=>{
   const m=result.categoryMask
   maskWidth=m.width;maskHeight=m.height;maskData=m.getAsUint8Array().slice()
@@ -141,7 +181,7 @@ function hemEdge(p,W,H,data,cap){
   const diff=Math.min(Math.abs(rows[y-d]-rows[y+d]),Math.abs(rows[y-d]-rows[y+2*d]))
   if(diff>score){score=diff;best=y}
  }
- return best
+ return best===cap?cap:Math.min(cap,best+Math.floor(d*.48))
 }
 
 function bodyAxis(p,W,H,t,b,left,right){
@@ -183,9 +223,9 @@ function sleeveSegment(p,q,start,end,ra,rb){
  return {x:p.x,y:p.y,dx,dy,l2,start,end,ra,rb}
 }
 function coatGeometry(W,H){
- if(!tracker)return null
+ if(!tracker&&!calibrated())return null
  if(mode!=='live'||performance.now()-poseTime>65){
-  const points=tracker.detect(segmentInput).landmarks[0]
+  const points=calibrated()?portraitPoints():tracker.detect(segmentInput).landmarks[0]
   poseTime=performance.now()
   if(!points||Math.min(points[11].visibility,points[12].visibility)<.53){coatPose=null;return null}
   coatPose=points.map((p,i)=>{
@@ -201,7 +241,7 @@ function coatGeometry(W,H){
  if(span<.13*W||span>.86*W)return null
  const cx=(l.x+r.x)/2,cy=(l.y+r.y)/2
  const angle=clamp(Math.atan2(r.y-l.y,r.x-l.x),-.46,.46)
- const length=clamp(((p[23].y+p[24].y)*.5-cy)*1.2,span*1.32,span*1.77)+span*.31
+ const length=calibrated()?590:clamp(((p[23].y+p[24].y)*.5-cy)*1.2,span*1.32,span*1.77)+span*.31
  const arms=[],hands=[]
  for(const i of [left,right]){
   const sign=i===left?-1:1
@@ -229,17 +269,17 @@ function jacketPixels(frame,tex,W,H,pixels,shape,mean,solid){
   data[k+3]=0
   if(kind===1||kind===3||kind===5||y<cy-.38*span)continue
   const dx=x-cx,dy=y-cy
-  const v=(dy*cos-dx*sin+.385*span)/length
+  const v=(dy*cos-dx*sin+.354*span+.053*dx*dx/span*smooth(dy/span))/length
   const u=(dx*cos+dy*sin*(1-smooth(v*1.6)))/span-lean*smooth(v)
   const ax=Math.abs(u)
   if(ax>2.2||v>1.58)continue
-  const half=.594+.022*Math.cos(v*6)
-  const top=.007+Math.max(0,ax-.19)*.238
-  const collar=ax<.166&&v<.092*(1-(ax/.166)**2)
+  const half=.565+.034*Math.cos(v*6)-.03*smooth((v-.86)/.14)
+  const top=.014+Math.max(0,ax-.19)*.255+.044*smooth((ax-.51)*8)
+  const collar=ax<.17&&v<.105*(1-(ax/.17)**2)
   let coverage=smooth((half-ax)*55)*smooth((v-top)*84)*smooth((1-v)*85)
   if(collar)coverage=0
   if(kind===0&&v>.22&&ax<.45)coverage=0
-  if(kind===2&&v>.24&&ax<.4)coverage=0
+  if(kind===2&&!calibrated()&&v>.24&&ax<.4)coverage=0
   let tx=.5+u/half*.28,ty=Math.max(v*.947,top+.018)
   let best=1,segment,sign,lower=false
   for(const arm of arms){
@@ -257,19 +297,29 @@ function jacketPixels(frame,tex,W,H,pixels,shape,mean,solid){
    const t=clamp(along),radius=s.ra+(s.rb-s.ra)*t
    const across=clamp((sx*s.dy-sy*s.dx)/Math.sqrt(s.l2)/radius,-1,1)
    const f=s.start+t*(s.end-s.start)
-   if(lower?along<.98:along>-.22){
+   if(lower?along<1.005:along>-.56){
     tx=(sign<0?.14:.86)+sign*.075*f+across*.048
-    ty=.205+f*.77+Math.min(0,along)*.26
+    ty=.205+f*.77+Math.min(0,along)*.14
     coverage=Math.max(coverage,smooth((1-best)*8)*(lower?1:smooth((v-top+.005)*75)))
    }
   }
+  // Round the sleeve cap into the upper arm with a continuous tangent.
+  if(calibrated()&&v<.33&&ax>.43){
+   const depth=Math.max(0,v-.0752)
+   const edge=.43+.235*(1-Math.exp(-15*depth))+.32*depth
+   const blend=1-smooth((v-.292)/.038)
+   const cap=smooth((edge-ax)*55)
+   coverage+=blend*(cap-coverage)
+   if(!segment&&ax>.55){tx=u<0?.123:.877;ty=.15+v*.4}
+  }
   if(!coverage||tx<0||tx>1||ty<0||ty>1)continue
-  if(kind===2&&hands.some(s=>distanceToArm(s,x,y)<1&&(x-s.x)*s.dx+(y-s.y)*s.dy>0))continue
+  if(kind===2&&!calibrated()&&hands.some(s=>distanceToArm(s,x,y)<1&&(x-s.x)*s.dx+(y-s.y)*s.dy>0))continue
   let off=(Math.round(ty*599)*600+Math.round(tx*599))*4
-  if(tex[off+3]<80||shape.bomber&&Math.min(tex[off],tex[off+1],tex[off+2])>222){
+  if(tex[off+3]<80){
    off=(Math.round(clamp(ty,.19,.92)*599)*600+Math.round(clamp(tx,.24,.76)*599))*4
   }
-  const shade=kind===4?clamp(1+.36*(light-mean)/(mean+38),.74,1.32):1
+  const cuff=segment&&lower?1-.26*smooth((best-.24)*1.4):1
+  const shade=(1-.19*smooth((ax-.34)*5)*(1-smooth((ax-.55)*9)))*cuff*(kind===4?clamp(1+.42*(light-mean)/(mean+38),.73,1.32):1)
   for(let c=0;c<3;c++)data[k+c]=tex[off+c]*shade*(solid?.[c]!==undefined?.48+solid[c]/164:1)
   data[k+3]=255*coverage
  }
@@ -303,6 +353,7 @@ let panel
 function fitTop(frame,tex,W,H,pixels,body,shape,top,bottom,mean,cap){
  const {left,right,hem}=panel,srcCenter=(left+right)*.5
  const data=frame.data
+ const open=calibrated()&&['forest','coast'].includes(selected?.dataset.sku)
  const span=shape?.span||body[1]*.68
  const tilt=shape?shape.sin:0
  const anchor=shape?shape.cx:body[0]
@@ -319,7 +370,15 @@ function fitTop(frame,tex,W,H,pixels,body,shape,top,bottom,mean,cap){
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
   const n=y*W+x,k=n*4
   data[k+3]=0
-  if(pixels[n]!==4||y>=cap)continue
+  if(pixels[n]!==4||y>=cap){
+   if(open&&y>=260&&y<283&&Math.abs(x-454)<43-(y-258)*.48){
+    const a=smooth((y-260)/12)
+    const sample=4*(W*(260-Math.round((y-260)*.21))+x)
+    for(let c=0;c<3;c++)data[k+c]=data[sample+c]
+    data[k+3]=255*a
+   }
+   continue
+  }
   const light=data[k]*.27+data[k+1]*.61+data[k+2]*.12
   const fold=clamp((light-mean)/(mean+28),-.68,.75)
   const v=clamp((y-start-(x-axisTop)*tilt*clamp(1-(y-start)/height))/height)
@@ -337,11 +396,15 @@ function fitTop(frame,tex,W,H,pixels,body,shape,top,bottom,mean,cap){
    const s=arm.upper,dx=x-s.x,dy=y-s.y
    const p=clamp((dx*s.dx+dy*s.dy)/s.l2,0,.65)/.65
    const across=clamp((dx*s.dy-dy*s.dx)/Math.sqrt(s.l2)/s.ra,-1,1)
-   const mix=smooth((side-.39)*8)
-   const sleeveU=clamp(.5+arm.sign*(.315+.095*p)+across*.048,.03,.97)
+   const mix=smooth((side-.37)*6.8)*smooth((v-.09)*5)
+   const sleeveU=clamp(.5+arm.sign*(.237+.153*p)+across*.062,.03,.97)
    u=u*(1-mix)+mix*sleeveU
-   t=t*(1-mix)+mix*(.16+p*.186)
+   t=t*(1-mix)+mix*(.172+p*.184-arm.sign*across*.056)
   }
+  // Bend the fabric over the shoulder instead of pinning several columns to the edge.
+  const shoulderDepth=Math.max(0,Math.abs(u-srcCenter)-.09)
+  t+=shoulderDepth*.68*(1-smooth(v*3.4))
+  t=Math.max(t,(Math.abs(u-srcCenter)-.073)*.94)
   let ix=Math.round(clamp(u)*599),iy=Math.round(clamp(t)*599)
   let offset=(iy*600+ix)*4
   if(tex[offset+3]<100){
@@ -351,10 +414,18 @@ function fitTop(frame,tex,W,H,pixels,body,shape,top,bottom,mean,cap){
    offset=(iy*600+ix)*4
    if(tex[offset+3]<100)continue
   }
-  const shade=clamp(1+fold*.75-.09*smooth((side-.28)*4),.5,1.4)
+  const shade=clamp(1+fold*.91-.14*smooth((side-.29)*4)-.08*smooth((v-.94)*17),.46,1.4)
   for(let c=0;c<3;c++)data[k+c]=tex[offset+c]*shade+Math.max(0,fold)*9
+  if(open&&y<357){
+   const gap=46-(y-258)*.48-Math.abs(x-454)
+   if(gap>0){
+    const sample=4*(W*(260-Math.round((y-260)*.21))+x)
+    const shade=1-.21*Math.exp(-gap*.17)-.08*smooth((y-260)/85)
+    for(let c=0;c<3;c++)data[k+c]=data[sample+c]*shade
+   }
+  }
   const neighbours=(pixels[n-1]===4)+(pixels[n+1]===4)+(pixels[n+W]===4)+(pixels[n-W]===4)
-  data[k+3]=neighbours===4?255:neighbours*61
+  data[k+3]=neighbours===4||open&&y<290&&Math.abs(x-454)<35?255:neighbours*70
  }
 }
 
@@ -364,8 +435,8 @@ function dyeFabric(w,h){
  if(fabricLayer.width!==W||fabricLayer.height!==H){fabricLayer.width=W;fabricLayer.height=H}
  layerCtx.drawImage(segmentInput,0,0,W,H)
  const frame=layerCtx.getImageData(0,0,W,H),data=frame.data
- const limit=mode==='demo'?Math.round(H*.866):H
- let cap=hemEdge(pixels,W,H,data,limit)
+ const limit=H
+ let cap=calibrated()?H:hemEdge(pixels,W,H,data,limit)
  if(mode==='live'&&previousCap&&Math.abs(cap-previousCap)<H*.12)cap=Math.round(previousCap*.68+cap*.32)
  previousCap=cap
  let count=0
@@ -396,7 +467,7 @@ function dyeFabric(w,h){
   if(!shape){activeMask=false;sayFabric(tracker?'Face forward with both shoulders in view.':startingPose?'Loading sleeve tracking…':'Sleeve tracking unavailable. Retry to load the pose model.');return}
   shape.bomber=!!selected; jacketPixels(frame,tex,W,H,pixels,shape,mean,solid)
   layerCtx.putImageData(frame,0,0);activeMask=true
-  sayFabric('Jacket preview · Keep your shoulders and wrists in view.')
+  sayFabric(calibrated()?'Model preview · Calibrated to this portrait':'Jacket preview · Keep your shoulders and wrists in view.')
   return
  }
 
@@ -405,19 +476,19 @@ function dyeFabric(w,h){
  layerCtx.putImageData(frame,0,0);activeMask=true
  const now=performance.now()
  if(mode!=='live'||now-frameTime>1100){
-  sayFabric(!shape?'Keep both shoulders and your waist in view.':mode==='live'?'Live · Following your shoulders and arms':'Fitted automatically · Preview only')
+  sayFabric(calibrated()?'Model preview · Calibrated to this portrait':!shape?'Keep both shoulders and your waist in view.':mode==='live'?'Live · Following your shoulders and arms':'Fitted automatically · Preview only')
   frameTime=now
  }
 }
 function renderFabric(g,x,y,w,h){
- if(!segmenter)return
+ if(!segmenter&&!calibrated())return
  const now=performance.now(),live=mode==='live'
  if(cacheKey!==source||!live||now-lastFabric>=32){
   try{
    if(cacheKey!==source||live)captureMask(source.videoWidth||source.width,source.videoHeight||source.height)
    dyeFabric(w,h);lastFabric=now
   }catch(error){
-   console.error('Fabric transfer',error);activeMask=false;segmenter.close();segmenter=null
+   console.error('Fabric transfer',error);activeMask=false;segmenter?.close();segmenter=null
    sayFabric('Could not process this frame. Retry or use another picture.');$('retry').hidden=false;return
   }
  }
@@ -458,6 +529,7 @@ function switchTo(id,img,forAI=false){
  mode=id;source=img;invalidateFabric();previous=-1;compare(false)
  for(const key of ['demo','photo','live'])$(key).classList.toggle('active',key===mode)
  $('live').textContent=id==='live'?'Stop camera':'Live camera'
+ if(!calibrated()){prepareFabric();prepareCoat()}
  if(id==='live')request=requestAnimationFrame(loop)
 }
 $('demo').onclick=()=>switchTo('demo',model)
@@ -537,16 +609,17 @@ async function init(){
  const cfg=window.catalog||await (await fetch('catalog.json',{cache:'no-cache'})).json()
  window.localPose=cfg.localPose; $("brand").textContent=cfg.brand
  const [base,...images]=await Promise.all([image(cfg.model||'model.jpg?v=52'),...cfg.products.map(p=>image(p.image).catch(()=>null))])
+ stockPortrait=(!cfg.model||cfg.stockPortrait===true)&&base.width===900&&base.height===900
  model=source=base
  for(const [index,product] of cfg.products.entries()){
  const img=images[index]
  if(!img)continue
  const button=document.createElement('button')
- button.dataset.kind=product.kind||'top';button.append(img,document.createTextNode(product.name));img.alt='';$('items').append(button)
+ button.dataset.sku=product.id;button.dataset.kind=product.kind||'top';button.append(img,document.createTextNode(product.name));img.alt='';$('items').append(button)
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
  }
- loaded=true;$('upload').disabled=false;checkGPU();prepareFabric();prepareCoat()
+ loaded=true;$('upload').disabled=false;checkGPU();if(!calibrated()){prepareFabric();prepareCoat()}
 }
 function garmentReference(){
  const ref=sheet(768,768),g=ref.getContext('2d')

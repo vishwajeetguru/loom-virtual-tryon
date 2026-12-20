@@ -9,7 +9,7 @@ const place=(i,x,y)=>poses[i]={x:x/W,y:y/H,visibility:1}
 place(11,137,88);place(12,247,88);place(13,120,166);place(14,264,166)
 place(15,119,232);place(16,264,232);place(19,119,251);place(20,264,251)
 place(23,144,228);place(24,240,228)
-const context={performance,mode:'live',segmentInput:{},tracker:{detect:()=>({landmarks:[poses]})},previousBounds:null,stableBody:null}
+const context={calibrated:()=>false,selected:null,performance,mode:'live',segmentInput:{},tracker:{detect:()=>({landmarks:[poses]})},previousBounds:null,stableBody:null}
 vm.createContext(context)
 vm.runInContext(js.slice(js.indexOf('const clamp='),js.indexOf('let cloth,textureSource'))+js.slice(js.indexOf('function bodyAxis'),js.indexOf('function dyeFabric')),context)
 const tex=new Uint8ClampedArray(600*600*4).fill(100)

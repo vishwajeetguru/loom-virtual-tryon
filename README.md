@@ -41,3 +41,9 @@ Run `python gateway_test.py` with Python and websockets 16 installed. It starts 
 ## Catalog and embedding
 
 Edit docs/catalog.json and add top images to docs/. GitHub Pages publishes that directory from main. The static widget supports AR preview via docs/shop.html. Load widget.js and call LoomTryOn.open('forest') from your store. The optional Node server supplies GET /api/v1/products. The loopback GPU gateway is for private testing. A public multi-customer deployment needs its own authenticated hosting, session limits and privacy review.
+
+### Model portrait calibration
+
+The built-in portrait uses a measured 900 × 900 garment mask and pose anchors, with a small neckline extension for Forest and Coast sampled from the neck. All four products are rendered at runtime using the catalog images. The fixed anchors are disabled for My photo and Live camera. Replace the portrait via a custom catalog model URL to use automatic detection. The bundled portrait coordinates must be changed if replacing model.jpg in place.
+
+Run `node camera-test.mjs` for simulated motion. With @napi-rs/canvas installed, run `node fit-test.cjs review.jpg` for coverage checks and a four-product review sheet. These tests do not establish camera tracking quality, garment size or physical fit.
