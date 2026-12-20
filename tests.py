@@ -10,7 +10,15 @@ with sync_playwright() as p:
  url='http://127.0.0.1:3000/'
  for u in [(Path.cwd().parent/'Loom-TryOn.html').as_uri(),url]:
   t.goto(u);t.wait_for_selector('#items button:nth-child(3)')
-  t.screenshot(path='/tmp/test.png')
+  t.click('#joyOpen')
+  assert t.locator('#joyHost iframe').count()==0
+  assert 'forest-green' in t.input_value('#editPrompt')
+  assert t.locator('#sample').get_attribute('src').startswith('data:image/jpeg')
+  t.route('https://wxdai-joyai-video-edit.hf.space/**',lambda route:route.fulfill(body='Demo test'))
+  t.click('#launchJoy')
+  assert t.locator('#joyHost iframe').count()==1
+  t.click('#exitJoy')
+  t.wait_for_selector('#joyHost iframe',state='detached')
   t.click('#items button:nth-child(2)');t.click('#compare');t.click('#compare')
   t.set_input_files('#person','docs/model.jpg');t.wait_for_selector('#photo.active')
   t.set_input_files('#topfile','docs/clay.png');t.get_by_text('Custom top loaded',exact=False).wait_for()

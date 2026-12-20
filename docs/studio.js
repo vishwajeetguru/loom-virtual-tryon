@@ -210,7 +210,7 @@ function switchTo(id,img){
  if(id!=='live'){stream?.getTracks().forEach(t=>t.stop());cam.srcObject=null;stream=null}
  mode=id;source=img;clearPose();previous=-1;compare(false);reset()
  for(const key of ['demo','photo','live'])$(key).classList.toggle('active',key===mode)
- $('live').textContent=id==='live'?'Stop camera':'Live camera'
+ $('live').textContent=id==='live'?'Stop camera':'AR camera'
  note(id==='demo'?'Drag the top to position it. Preview only, not a size prediction.':'Keep your torso visible. Enable tracking or drag the garment.')
  if(tracking){try{detect();render()}catch{clearPose();toggle(false);render();note('Tracking paused. Retry body tracking.')}}else if(!$('track').disabled)$('track').click()
  if(id==='live')request=requestAnimationFrame(loop)
@@ -246,8 +246,58 @@ async function init(){
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
  }
- $('ai').hidden=!cfg.joy; $('track').click()
+ $('ai').hidden=!cfg.joy; $('track').click(); if(params.get('mode')==='joy')$('joyOpen').click()
 }
+// The public demo owns its own camera and file picker. No cross-origin media forwarding.
+const joyRoom=$('joyRoom')
+function garmentReference(){
+ const ref=sheet(768,768),g=ref.getContext('2d')
+ const width=shirt.naturalWidth||shirt.width,height=shirt.naturalHeight||shirt.height
+ const scale=720/Math.max(width,height),w=width*scale,h=height*scale
+ g.fillStyle='#fff';g.fillRect(0,0,768,768)
+ g.drawImage(shirt,(768-w)/2,(768-h)/2,w,h)
+ return ref.toDataURL('image/jpeg',.96)
+}
+function outfitPrompt(){
+ const looks={'Forest polo':'a dark forest-green, short-sleeved knit polo with an open collar','Coast shirt':'a cream and powder-blue vertically striped short-sleeve button-up shirt with a camp collar','Clay tee':'a washed terracotta short-sleeved cotton crew-neck T-shirt'}
+ const garment=looks[selected?.textContent]||'the garment in the attached reference image'
+ return 'Replace only the person’s top with '+garment+'. Match the reference garment when supplied. Keep the face, hair, hands, body proportions, motion and background unchanged. Make the fabric follow the shoulders and arms with natural folds, lighting and shadows.'
+}
+$('joyOpen').onclick=()=>{
+ if(!shirt||$('live').disabled)return note('Wait for camera or product loading to finish.')
+ if(mode==='live')switchTo('demo',model)
+ $('sample').src=garmentReference()
+ $('editPrompt').value=outfitPrompt()
+ $('copyStatus').textContent=''
+ joyRoom.showModal()
+ joyRoom.scrollTop=0
+}
+$('copyPrompt').onclick=async()=>{
+ try{await navigator.clipboard.writeText($('editPrompt').value);$('copyStatus').textContent='Copied'}
+ catch{$('editPrompt').style.display='block';$('editPrompt').select();$('copyStatus').textContent='Copy the highlighted text.'}
+}
+$('saveTop').onclick=()=>{
+ const link=document.createElement('a');link.href=$('sample').src;link.download='loom-reference.jpg';link.click()
+}
+function unloadJoy(){
+ $('joyHost').replaceChildren();joyRoom.classList.remove('running')
+ $('launchJoy').textContent='Load JoyAI demo'
+}
+$('launchJoy').onclick=()=>{
+ if($('joyHost').firstChild){unloadJoy();return}
+ const frame=document.createElement('iframe')
+ frame.title='JoyAI Video Edit • Hugging Face'
+ frame.referrerPolicy='no-referrer'
+ frame.allow="camera https://wxdai-joyai-video-edit.hf.space; microphone 'none'"
+ frame.src='https://wxdai-joyai-video-edit.hf.space/?__theme=light'
+ $('joyHost').append(frame);joyRoom.classList.add('running')
+ $('launchJoy').textContent='Stop demo'
+ joyRoom.scrollTop=0
+}
+$('exitJoy').onclick=()=>joyRoom.close()
+joyRoom.addEventListener('close',unloadJoy)
+window.addEventListener('pagehide',unloadJoy)
+
 init().catch(()=>note('Could not load the catalog. Check product files and restart the server.'))
 
 // The operator must explicitly enable a same-origin WebSocket reverse proxy.
@@ -261,7 +311,7 @@ function stopAI(reason){
 }
 $('ai').onclick=()=>{
  if(ai)return stopAI()
- if(mode!=='live')return note('Start Live camera first.')
+ if(mode!=='live')return note('Start AR camera first.')
  if(!confirm('Send live camera frames and this garment to '+location.host+' for AI processing? Stop server AI to end transmission.'))return
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
  const send=msg=>ws.send(JSON.stringify({session_id:'1',...msg}))
@@ -285,9 +335,8 @@ $('ai').onclick=()=>{
  const msg=JSON.parse(e.data)
  if(msg.type==='queue_position')note('Waiting for a GPU session…')
  if(msg.type==='session_granted'){
-  const ref=sheet(640,640),g=ref.getContext('2d'),s=600/Math.max(shirt.naturalWidth||shirt.width,shirt.naturalHeight||shirt.height),w=(shirt.naturalWidth||shirt.width)*s,h=(shirt.naturalHeight||shirt.height)*s
-  g.fillStyle='#fff';g.fillRect(0,0,640,640);g.drawImage(shirt,(640-w)/2,(640-h)/2,w,h)
-  send({type:'start',prompt:'Replace only the upper body clothing with the exact top in the reference image. Retain face, body, movement and background.',width:840,height:480,fps:24,num_inference_steps:4,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:0,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:ref.toDataURL('image/jpeg',.94)})
+  const refImage=garmentReference()
+  send({type:'start',prompt:outfitPrompt(),width:840,height:480,fps:24,num_inference_steps:2,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:0,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:refImage})
  }
  if(msg.type==='started'&&!job.timer){
   const c=sheet(msg.width||840,msg.height||480),g=c.getContext('2d')
