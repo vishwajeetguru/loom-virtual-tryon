@@ -28,19 +28,52 @@ function cutout(img){
 }
 function box(){
  const w=source.videoWidth||source.width,h=source.videoHeight||source.height
- const s=mode==='demo'?Math.min(view.height/h,view.width/w*1.52):Math.min(view.width/w,view.height/h)
+ const s=mode==='demo'?Math.min(view.height/h,view.width/w*1.52):mode==='live'?Math.min(view.height/h,view.width/w*1.25):Math.min(view.width/w,view.height/h)
  return {x:(view.width-w*s)/2,y:(view.height-h*s)/2,w:w*s,h:h*s}
 }
 // A small texture mesh rendered in shoulder space, with camera-space visibility.
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v))
 const smooth=v=>{v=clamp(v);return v*v*(3-2*v)}
 let cloth,textureSource
+// Extend the material just inside the silhouette into its border.
+// This keeps white studio backgrounds from producing seams during warping.
+function extendMaterial(tex,bomber){
+ const size=600*600,dist=new Uint16Array(size),queue=new Int32Array(size)
+ let end=0
+ for(let n=0;n<size;n++){
+  const i=n*4
+  const outside=tex[i+3]<245||(bomber&&Math.min(tex[i],tex[i+1],tex[i+2])>216)
+  if(outside)queue[end++]=n
+  else dist[n]=65535
+ }
+ function visit(n,d){
+  if(dist[n]<=d)return
+  dist[n]=d;queue[end++]=n
+ }
+ for(let i=0;i<end;i++){
+  const n=queue[i],d=dist[n]+1
+  if(d>6)break
+  if(n%600)visit(n-1,d)
+  if(n%600!==599)visit(n+1,d)
+  if(n>=600)visit(n-600,d)
+  if(n<size-600)visit(n+600,d)
+ }
+ for(let i=end-1;i>=0;i--){
+  const n=queue[i],d=dist[n]
+  if(!d||d>=6)continue
+  const next=[n-1,n+1,n-600,n+600].find(m=>dist[m]>d)
+  if(next===undefined)continue
+  tex.copyWithin(n*4,next*4,next*4+3)
+ }
+}
+
 function texture(){
  if(textureSource===shirt)return cloth
  const c=sheet(600,600),g=c.getContext('2d')
  g.drawImage(shirt,0,0,600,600)
  const image=g.getImageData(0,0,600,600).data
  panel=analyseTop(image)
+ extendMaterial(image,selected?.dataset.kind==='jacket')
  textureSource=shirt;cloth=image;return image
 }
 // On-device clothing segmentation. No camera data leaves the browser.
@@ -282,7 +315,7 @@ function fitTop(frame,tex,W,H,pixels,body,shape,top,bottom,mean,cap){
  const axisBottom=clamp(body[0]+body[2]*.52,axisTop-span*.34,axisTop+span*.34)
  // Estimate chest width without letting the end of a moving sleeve pull the front print.
  const chest=shape?clamp(body[1]*.88,span*1.04,span*1.34):body[1]*.87
- const centerY=start+height*.42
+ 
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
   const n=y*W+x,k=n*4
   data[k+3]=0
@@ -295,7 +328,7 @@ function fitTop(frame,tex,W,H,pixels,body,shape,top,bottom,mean,cap){
   const side=Math.abs(fraction)
   const curvature=1+.085*fraction*fraction
   let u=srcCenter+fraction*length*curvature
-  let t=.008+v*(hem-.018)
+  let t=.026+v*(hem-.044)
   // Keep a vertical placket straight while allowing the surrounding material to crease.
   u+=fold*.017*smooth(side*9)*smooth(v*5)
   t+=fold*.021*smooth(v*6)+.014*Math.sin(fraction*5)*v*(1-v)
@@ -396,7 +429,7 @@ function renderFabric(g,x,y,w,h){
 }
 
 function render(){
- if(!source||!shirt||!view.width||!view.height)return
+ if(!source||!shirt||!view.width||!view.height||source===cam&&cam.readyState<2)return
  const {x,y,w,h}=box(),g=ctx
  g.fillStyle='#e6e3db';g.fillRect(0,0,view.width,view.height)
  if(ai?.frame&&!original){
@@ -429,9 +462,10 @@ function switchTo(id,img,forAI=false){
 }
 $('demo').onclick=()=>switchTo('demo',model)
 async function startCamera(forAI=false){
+ report()
  if(mode==='live')return forAI?true:switchTo('demo',model)
  const ticket=++cameraToken
- $('live').disabled=true
+ $('live').disabled=true; $('live').textContent='Opening…'
  try{
  const incoming=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:960},frameRate:{ideal:30}},audio:false})
  if(ticket!==cameraToken){incoming.getTracks().forEach(t=>t.stop());return false}
@@ -440,7 +474,7 @@ async function startCamera(forAI=false){
  stream.getVideoTracks()[0].onended=()=>{if(mode==='live'&&stream===incoming)switchTo('demo',model)}
  switchTo('live',cam,forAI);return true
  }catch{if(ticket===cameraToken){stream?.getTracks().forEach(t=>t.stop());report('Camera unavailable. Allow access and tap Live camera, or select My photo.')}}
- finally{$('live').disabled=false}
+ finally{$('live').disabled=false;$('live').textContent=mode==='live'?'Stop camera':'Live camera'}
 }
 $('live').onclick=()=>startCamera()
 window.addEventListener('pagehide',()=>{cameraToken++;stopAI();stream?.getTracks().forEach(t=>t.stop())})
@@ -502,9 +536,12 @@ window.addEventListener('paste',e=>{
 async function init(){
  const cfg=window.catalog||await (await fetch('catalog.json',{cache:'no-cache'})).json()
  window.localPose=cfg.localPose; $("brand").textContent=cfg.brand
- model=source=await image(cfg.model||'model.jpg?v=52')
- for(const product of cfg.products){
- const button=document.createElement('button'),img=await image(product.image)
+ const [base,...images]=await Promise.all([image(cfg.model||'model.jpg?v=52'),...cfg.products.map(p=>image(p.image).catch(()=>null))])
+ model=source=base
+ for(const [index,product] of cfg.products.entries()){
+ const img=images[index]
+ if(!img)continue
+ const button=document.createElement('button')
  button.dataset.kind=product.kind||'top';button.append(img,document.createTextNode(product.name));img.alt='';$('items').append(button)
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
