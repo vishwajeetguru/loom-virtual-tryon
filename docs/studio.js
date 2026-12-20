@@ -170,9 +170,10 @@ $('fabricMode').onclick=()=>changeFabric(true)
 $('meshMode').onclick=()=>changeFabric(false)
 $('dye').oninput=()=>{flatColor=$('dye').value;render()}
 $('pattern').onclick=()=>{flatColor='';render()}
+$('waist').onchange=()=>{invalidateFabric();render()}
 $('hem').oninput=()=>{invalidateFabric();render()}
 function captureMask(w,h){
- const size=Math.min(1,432/Math.max(w,h))
+ const size=Math.min(1,(mode==='live'?384:640)/Math.max(w,h))
  const sw=Math.max(1,Math.round(w*size)),sh=Math.max(1,Math.round(h*size))
  if(segmentInput.width!==sw||segmentInput.height!==sh){segmentInput.width=sw;segmentInput.height=sh}
  segCtx.save()
@@ -184,10 +185,39 @@ function captureMask(w,h){
  })
  cacheKey=source
 }
+// Find a high-contrast waistband below the chest. Skip ambiguous boundaries.
+function hemEdge(p,W,H,data,cap){
+ let start=H,peak=0
+ const rows=new Float32Array(H),widths=new Uint16Array(H)
+ for(let y=0;y<cap;y++){
+  for(let x=Math.floor(W*.3);x<W*.7;x++){
+   const n=y*W+x
+   if(p[n]!==4)continue
+   const k=n*4
+   rows[y]+=data[k]*.27+data[k+1]*.61+data[k+2]*.12;widths[y]++
+  }
+  if(widths[y])rows[y]/=widths[y]
+  if(widths[y]>W*.10)start=Math.min(start,y)
+  peak=Math.max(peak,widths[y])
+ }
+ const d=Math.max(2,Math.ceil(H*.016))
+ let best=cap,score=54
+ for(let y=Math.max(Math.floor(H*.55),start+Math.floor(H*.25));y<cap-d*2;y++){
+  if(Math.min(widths[y-d],widths[y+d],widths[y+2*d])<.55*peak)continue
+  const diff=Math.min(Math.abs(rows[y-d]-rows[y+d]),Math.abs(rows[y-d]-rows[y+2*d]))
+  if(diff>score){score=diff;best=y}
+ }
+ return best
+}
+
 function dyeFabric(w,h){
  const pixels=maskData,W=maskWidth,H=maskHeight
  const rows=new Int32Array(H),cols=new Int32Array(W)
- const cap=Math.floor(H*Number($('hem').value)/100)
+ if(fabricLayer.width!==W||fabricLayer.height!==H){fabricLayer.width=W;fabricLayer.height=H}
+ layerCtx.drawImage(segmentInput,0,0,W,H)
+ const frame=layerCtx.getImageData(0,0,W,H),data=frame.data
+ const limit=Math.floor(H*Number($('hem').value)/100)
+ const cap=$('waist').checked?hemEdge(pixels,W,H,data,limit):limit
  let count=0
  for(let j=0;j<cap;j++)for(let i=0;i<W;i++)if(pixels[j*W+i]===4){rows[j]++;cols[i]++;count++}
  if(count<W*H*.014){previousBounds=null;activeMask=false;sayFabric('Show the front of your shirt in good light.');return}
@@ -201,9 +231,6 @@ function dyeFabric(w,h){
  previousBounds=bounds
  const [left,right,top,bottom]=bounds,bw=Math.max(1,right-left),bh=Math.max(1,bottom-top)
  const tex=texture(),solid=flatColor?flatColor.slice(1).match(/../g).map(c=>parseInt(c,16)):null
- if(fabricLayer.width!==W||fabricLayer.height!==H){fabricLayer.width=W;fabricLayer.height=H}
- layerCtx.drawImage(segmentInput,0,0,W,H)
- const frame=layerCtx.getImageData(0,0,W,H),data=frame.data
  const lum=k=>(data[k]*.27+data[k+1]*.61+data[k+2]*.12)
  let luma=0
  for(let n=0;n<cap*W;n++)if(pixels[n]===4)luma+=lum(n*4)
@@ -214,7 +241,7 @@ function dyeFabric(w,h){
   const light=lum(k),ratio=(light+24)/(mean+24),fold=clamp((ratio-1)*.75,-.52,.45)
   const u=clamp((x-left)/bw),v=clamp((y-top)/bh)
   const tx=Math.round(599*clamp(.22+u*.56+fold*.04,.2,.8))
-  const ty=Math.round(599*clamp(.14+v*.79+fold*.035,.12,.94))
+  const ty=Math.round(599*clamp(.23+v*.70+fold*.035,.21,.94))
   let offset=(ty*600+tx)*4
   if(tex[offset+3]<125)offset=(Math.max(175,ty)*600+tx)*4
   const edge=(pixels[n-1]===4)+(pixels[n+1]===4)+(pixels[n+W]===4)+(pixels[n-W]===4)
@@ -355,7 +382,7 @@ for(const [button,input] of [['photo','person'],['upload','topfile']]){
 async function init(){
  const cfg=window.catalog||await (await fetch('catalog.json')).json()
  window.localPose=cfg.localPose; $("brand").textContent=cfg.brand
- model=source=await image(cfg.model||'model.jpg')
+ model=source=await image(cfg.model||'model.jpg?v=52')
  for(const product of cfg.products){
  const button=document.createElement('button'),img=await image(product.image)
  button.append(img,document.createTextNode(product.name));img.alt='';$('items').append(button)

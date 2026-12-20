@@ -21,7 +21,7 @@ section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;
 <p style="font-size:12px">Use a front-facing cutout or a flat lay on white.</p>
 <div id="clothOptions">
 <div class="row"><span>Solid colour</span><input aria-label="Fabric colour" type="color" id="dye" value="#274d3a"><button id="pattern">Use top pattern</button></div>
-<label id="limit">Hem limit<input aria-label="Hem limit" id="hem" type="range" min="40" max="100" value="100"></label>
+<label style="display:flex;gap:8px"><input type="checkbox" id="waist" checked style="width:auto">Detect waistband</label><label id="limit">Hem limit<input aria-label="Hem limit" id="hem" type="range" min="40" max="100" value="100"></label>
 <p id="fabricState" role="status">Loading local AI…</p><button id="retry" hidden>Retry</button></div>
 <div id="gpu" hidden>
 <div class="row"><b>Live AI · Own server</b><button id="probe">Check GPU</button></div>
@@ -35,4 +35,4 @@ section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;
 </aside></main>
 <input type=file hidden id="person" accept="image/png,image/jpeg,image/webp"><input type=file hidden id="topfile" accept="image/png,image/jpeg,image/webp">
 <video hidden muted playsinline id="cam"></video>
-<script src="studio.js?v=51"></script></html>
+<script src="studio.js?v=52"></script></html>
