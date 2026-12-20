@@ -10,30 +10,42 @@ section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;
 #probe{padding:6px 12px}#ai:disabled{cursor:default}
 [hidden]{display:none!important}#dye{width:48px;height:34px;border:0;padding:0;cursor:pointer}#limit{grid-template-columns:72px 1fr}#fabricState{color:#2c5039;font-size:13px;margin:8px 0}#modes button{padding:9px 16px}#clothOptions{border-top:1px solid #d9d9ce;padding-top:12px}#modes{margin:5px 0}#view{touch-action:pan-y}body:has(#meshMode.active) #view{touch-action:none}
 .grid{grid-template-columns:repeat(4,minmax(0,1fr))}.grid button{font-size:11px}.grid img{mix-blend-mode:multiply}#view{max-height:72svh}#fabricState{line-height:1.4} @media(max-width:500px){.grid{gap:5px}.grid button{padding:5px 2px 8px;font-size:10px}}
+#view{cursor:default}
+#upload{display:flex;align-items:center;text-align:left;gap:14px;border-radius:16px;padding:22px 18px;background:#e8eee3;border:1.5px dashed #7b9075;justify-content:space-between;color:#254530;transition:background .2s}
+#upload strong{font:500 20px/1.2 Georgia;letter-spacing:-.35px;display:block}
+#upload>span{flex:1;min-width:0;overflow-wrap:anywhere}
+#fileHelp{font-size:12px;display:block;margin-top:6px;color:#55674b}
+#chosen{height:62px;width:54px;object-fit:contain}
+#upload:hover,body.dropping #upload{background:#d7e7cb;border-color:#184023}
+body.dropping:after{content:"Drop to try on";position:fixed;inset:10px;display:grid;place-items:center;background:#183a2ac9;border:2px dashed #fff;border-radius:20px;color:white;pointer-events:none;font:34px Georgia;z-index:99}
+.tip{font-size:12px;margin-bottom:22px}
+#feedback{color:#8c311f;font-size:13px}
+#fabricState{padding:12px;background:#ecefe7;border-radius:12px;margin:0 0 6px}
+#clothOptions{border:0;padding:0}
+@media(max-width:800px){#upload{padding:13px}#upload strong{font-size:18px}.tip{margin-bottom:12px}#view{height:46svh;min-height:290px}}
 </style>
 <header><strong id="brand">loom.</strong><small id="privacy">Private · On device</small></header>
 <main><section>
-<nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">Live camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas><div id="guide" hidden></div>
+<nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">Live camera</button></nav><canvas id="view" aria-label="Automatic fitting mirror"></canvas><div id="guide" hidden></div>
 <div class="tool"><button id="compare">Show original</button><button id="save">Save look ↓</button></div></section>
-<aside><b>LOOM 06 &nbsp; / &nbsp; Live fabric</b><h1>Fitting room</h1><p>Choose a fabric or try the leather bomber. Keep your upper body in view.</p>
-<div id="modes"><button id="fabricMode" class="active">Live fabric</button> <button id="meshMode">AR overlay</button></div>
+<aside><b>LOOM 07 &nbsp; / &nbsp; On-device try-on</b><h1>Fitting room</h1>
+<p>Drop a shirt photo here. Allow camera access and step back until your shoulders and waist are in view.</p>
+<button id="upload" disabled>
+<img id="chosen" alt="" hidden><span><strong id="uploadTitle">Drop your shirt here</strong>
+<span id="fileHelp">or choose a JPG, PNG or WebP</span></span>
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg></button>
+<p id="feedback" role="alert" hidden></p>
+<p class="tip">Use a front view of one top on a plain background, or a transparent cutout. Your image stays in this browser.</p>
+<b>Or try a sample</b>
 <div class="grid" id="items"></div>
-<button id="upload">＋ &nbsp; Add your own top</button>
-<p style="font-size:12px">Use a front-facing cutout or a flat lay on white.</p>
-<div id="clothOptions">
-<div class="row"><span>Solid colour</span><input aria-label="Fabric colour" type="color" id="dye" value="#274d3a"><button id="pattern">Use top pattern</button></div>
-<label style="display:flex;gap:8px"><input type="checkbox" id="waist" checked style="width:auto">Detect waistband</label><label id="limit">Hem limit<input aria-label="Hem limit" id="hem" type="range" min="40" max="100" value="100"></label>
-<p id="fabricState" role="status">Loading local AI…</p><button id="retry" hidden>Retry</button></div>
+<div id="clothOptions"><p id="fabricState" role="status">Loading the fitting room…</p><button id="retry" hidden>Retry</button></div>
 <div id="gpu" hidden>
 <div class="row"><b>Live AI · Own server</b><button id="probe">Check GPU</button></div>
 <p id="gpuStatus" role="status">Checking availability…</p>
 <button id="ai" disabled>Start AI outfit change</button>
 <a href="https://github.com/vishwajeetguru/loom-virtual-tryon#run-your-own-gpu" target="_blank" rel="noopener">GPU setup instructions ↗</a>
-</div><div id="arControls" hidden><div class="row"><b>AR adjustments</b><button id="reset">Reset</button></div>
-<div id="controls"></div>
-<div class="row"><button id="track">Enable body tracking</button><small>AR estimate</small></div></div>
-<p hidden id="note" role="status">Drag the top to position it. This preview estimates appearance only.</p>
+</div><p hidden id="note" role="status"></p>
 </aside></main>
 <input type=file hidden id="person" accept="image/png,image/jpeg,image/webp"><input type=file hidden id="topfile" accept="image/png,image/jpeg,image/webp">
 <video hidden muted playsinline id="cam"></video>
-<script src="studio.js?v=61"></script></html>
+<script src="studio.js?v=70"></script></html>

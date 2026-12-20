@@ -11,7 +11,7 @@ place(15,119,232);place(16,264,232);place(19,119,251);place(20,264,251)
 place(23,144,228);place(24,240,228)
 const context={performance,mode:'live',segmentInput:{},tracker:{detect:()=>({landmarks:[poses]})},previousBounds:null,stableBody:null}
 vm.createContext(context)
-vm.runInContext(js.slice(js.indexOf('const clamp='),js.indexOf('const surface='))+js.slice(js.indexOf('function bodyAxis'),js.indexOf('function dyeFabric')),context)
+vm.runInContext(js.slice(js.indexOf('const clamp='),js.indexOf('let cloth,textureSource'))+js.slice(js.indexOf('function bodyAxis'),js.indexOf('function dyeFabric')),context)
 const tex=new Uint8ClampedArray(600*600*4).fill(100)
 const pix=new Uint8ClampedArray(W*H*4)
 const draw=()=>{
@@ -37,3 +37,42 @@ for(let i=0;i<20;i++){
  assert(Math.abs(axis[0]-192)<2)
 }
 console.log('PASS: straight and bent sleeves, face, pose loss, stable centre')
+const product=new Uint8ClampedArray(600*600*4)
+for(let y=0;y<600;y++)for(let x=0;x<600;x++){
+ const i=4*(600*y+x)
+ if(y<205||x>=110&&x<490){
+  product[i]=Math.abs(x-300)<20?230:60;product[i+1]=60;product[i+2]=70;product[i+3]=255
+ }
+}
+context.product=product
+vm.runInContext('panel=analyseTop(product)',context)
+assert.equal(context.analyseTop(product).long,false)
+for(let i=0;i<12;i++){
+ const left=100+i*2
+ const garment=new Uint8Array(W*H)
+ for(let y=60;y<226;y++)garment.fill(4,y*W+left,y*W+left+142)
+ garment[92*W+left+71]=2
+ pix.fill(165)
+ context.fitTop({data:pix},product,W,H,garment,[left+71,142,0],null,60,226,165,226)
+ assert.equal(alpha(left+71,92),0)
+ assert.equal(alpha(left-3,110),0)
+ assert.equal(alpha(left+71,130),255)
+ assert.equal(pix[4*(130*W+left+71)],230,'placket follows the torso')
+}
+console.log('PASS: twelve moving shirt frames, centre print, skin and room protection')
+const events={},elements={},log=[]
+const ui=id=>elements[id]??={classList:{add(){},remove(){}},children:[],setAttribute(){}}
+const dropTest={window:{addEventListener:(name,f)=>events[name]=f},document:{body:ui('body')},$:ui,
+ URL:{createObjectURL:()=> 'blob:local',revokeObjectURL:()=>{}},image:async()=>({}),cutout:()=>({toDataURL:()=> 'sample'}),
+ stopAI(){},compare(){log.push('fitted')},startCamera(){log.push('camera');dropTest.mode='live'},
+ mode:'demo',ai:null,shirt:null,selected:null,lastFabric:0,poseTime:0,frameTime:0}
+vm.createContext(dropTest)
+vm.runInContext(js.slice(js.indexOf('let intake='),js.indexOf('async function init()'))+'\nloaded=true',dropTest)
+const drop=async type=>{
+ events.drop({preventDefault(){},dataTransfer:{files:[{type,size:3000}]}})
+ await new Promise(resolve=>setImmediate(resolve))
+}
+await drop('text/html');assert.equal(log.length,0)
+await drop('image/png');await drop('image/jpeg')
+assert.deepEqual(log,['fitted','camera','fitted'])
+console.log('PASS: invalid drop blocked, first garment requests camera, second reuses it')

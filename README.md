@@ -1,8 +1,10 @@
 # LOOM | Self-hosted video fitting room
 
-[Open Live Fabric](https://vishwajeetguru.github.io/loom-virtual-tryon/)
+[Open LOOM](https://vishwajeetguru.github.io/loom-virtual-tryon/)
 
-GitHub Pages runs Live Fabric by default. MediaPipe classifies clothing on your device. LOOM maps colour and textile samples onto those pixels, keeping the current shirt shape and its shadows. This can also affect trousers or other garments. Adjust Hem limit to protect the lower frame. The local model and runtime download from Google and jsDelivr. This mode needs no API key or server. Select AR overlay for the older geometry preview. Live AI uses your own JoyAI-Video-Edit worker. There is no public demo iframe, external inference API or subscription. The GPU service is separate from GitHub Pages. This is a single-user workstation setup. The model is upstream JoyAI, not a newly trained model. Results may change logos, faces, details and proportions.
+Drop, paste or choose a front-facing photograph of one shirt. Use a transparent PNG or a plain background contrasting with the garment. The first valid upload from the model view requests camera access. In My photo, the new garment is applied to the selected photo. Live camera users can change garments without restarting the camera. Use Show original to compare.
+
+The browser downloads MediaPipe models, estimates garment bounds, and tracks shoulders, arms, lighting and the visible shirt. A segmented texture transfer preserves the worn shirt’s shape. For detected long sleeves with clear side gaps, LOOM uses a sleeve projection. Crossed arms, loose clothing, white-on-white garments and large differences in shape can produce errors. This is a visual approximation. The public page does not upload camera frames or require an API key. Generative video requires the optional separate worker below.
 
 ## Run your own GPU
 
@@ -30,7 +32,7 @@ The AR camera estimates movement with MediaPipe, a mesh and arm landmarks. It ca
 
 ## Camera and bomber
 
-Live Fabric uses the same captured frame for recognition and display. The torso axis follows multiple scanlines and a moving average reduces light flicker. Choose Bomber for the built-in leather jacket. This uses an AI-generated garment photograph, a pose-driven body and sleeve projection and segmentation for visibility. It is an approximation for front-facing views, not a measurement or a generative wardrobe change. Crossed wrists, fast motion and loose originals may produce artifacts. Uploaded garments still use the fabric sample mode. Run node camera-test.mjs for simulated arm movement, face protection and tracking loss.
+Live Fabric uses the same captured frame for recognition and display. The torso axis follows multiple scanlines and a moving average reduces light flicker. Choose Bomber for the built-in leather jacket. This uses an AI-generated garment photograph, a pose-driven body and sleeve projection and segmentation for visibility. It is an approximation for front-facing views, not a measurement or a generative wardrobe change. Crossed wrists, fast motion and loose originals may produce artifacts. Uploaded garments are classified from their silhouette. Run node camera-test.mjs for simulated arm movement, face protection and tracking loss.
 
 ## Verification
 
