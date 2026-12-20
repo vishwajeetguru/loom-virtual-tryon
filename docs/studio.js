@@ -42,7 +42,7 @@ function box(){
 const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v))
 const smooth=v=>{v=clamp(v);return v*v*(3-2*v)}
 const surface=sheet(1,1),paint=surface.getContext('2d',{willReadFrequently:true})
-let cloth,pose,mask,previousPose,textureSource
+let cloth,pose,previousPose,textureSource
 function texture(){
  if(textureSource===shirt)return cloth
  const c=sheet(600,600),g=c.getContext('2d')
@@ -117,17 +117,6 @@ function drawFit(g,boxRect){
   if(row)for(let i=0;i<24;i++){triangle(row[i],row[i+1],next[i]);triangle(next[i],row[i+1],next[i+1])}
   row=next
  }
- if(mask){
-  const {data,width:mw,height:mh}=mask
-  const margin=Math.max(1,Math.round(span/w*mw*.045))
-  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
-   const k=(j*W+i)*4+3
-   if(!pixels[k])continue
-   const col=Math.floor(i/W*mw),mx=mode==='live'?mw-1-col:col,my=Math.floor(j/H*mh)*mw
-   const coverage=Math.max(data[my+mx],data[my+Math.max(0,mx-margin)],data[my+Math.min(mw-1,mx+margin)])
-   pixels[k]*=smooth((coverage-.12)/.5)
-  }
- }
  paint.putImageData(frame,0,0)
  // Restore visible forearms and hands crossing in front of the shirt.
  if(pose){
@@ -163,12 +152,12 @@ view.onlostpointercapture=()=>drag=null
 function compare(v){original=v;$('compare').textContent=v?'Show look':'Show original';render()}
 $('compare').onclick=()=>compare(!original)
 $('save').onclick=()=>{const a=document.createElement('a');a.download='look.jpg';a.href=view.toDataURL('image/jpeg',.94);a.click()}
-function clearPose(){pose=mask=fit=previousPose=null}
+function clearPose(){pose=fit=previousPose=null}
 function detect(){
  const result=tracker.detect(source)
- const p=result.landmarks[0],seg=result.segmentationMasks?.[0]
+ const p=result.landmarks[0]
  const m=mode==='live',w=source.videoWidth||source.width,h=source.videoHeight||source.height
- try{
+ {
   let problem=''
   if(!p||Math.min(p[11].visibility,p[12].visibility)<.6)problem='Face the camera and keep both shoulders visible.'
   else{
@@ -190,9 +179,8 @@ function detect(){
   const hips=(pose[23].y+pose[24].y)/2
   const length=clamp((hips-cy)*h*1.37,span*1.51,span*1.87)
   fit=[cx,cy,span/w,length/h,Math.atan2((b.y-a.y)*h,(b.x-a.x)*w)]
-  mask=seg?{width:seg.width,height:seg.height,data:seg.getAsFloat32Array().slice()}:null
   note('Tracking shoulders, arms and waist. Stay front-facing for the best preview.')
- }finally{seg?.close()}
+ }
 }
 function toggle(on){tracking=on;$('track').textContent=on?'Stop tracking':'Enable body tracking'}
 $('track').onclick=async()=>{
@@ -202,10 +190,10 @@ $('track').onclick=async()=>{
  if(!tracker){
  const root=window.localPose?".":'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
  const {FilesetResolver,PoseLandmarker}=await import(root+'/vision_bundle.mjs')
- tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1,outputSegmentationMasks:true})
+ tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1})
  }
  toggle(true);detect();render()
- }catch{clearPose();toggle(false);render();note('Tracking unavailable. Check your connection and retry.')}
+ }catch(err){console.error('Pose tracking',err);clearPose();toggle(false);render();note('Tracking unavailable. Check your connection and retry.')}
  finally{$('track').disabled=false}
 }
 function loop(t){
