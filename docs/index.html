@@ -4,46 +4,29 @@
 @media(max-width:800px){body{padding:0 14px 25px}header{padding:10px 0;margin-bottom:12px}main{display:block}canvas{height:52svh;min-height:335px}aside{margin-top:12px}h1{font-size:34px;margin:3px 0}p{margin:5px 0 10px}.grid{margin:9px 0}.grid img{max-height:94px}nav,.tool{left:10px}nav{top:10px}.tool{bottom:10px;right:10px}}
 #note{background:#e7ebdf;padding:11px;border-radius:10px;color:#233c2b}
 section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;left:50%;transform:translateX(-50%);background:#17261fd9;color:white;font:13px/1.35 Arial;padding:9px 15px;border-radius:16px;width:max-content;max-width:88%;text-align:center}
-#joyOpen{background:#243c2c;color:white;width:100%;margin:2px auto 12px;font-size:15px;padding:14px}
-#joyRoom{width:min(1150px,96vw);max-width:96vw;height:auto;max-height:95dvh;border:0;border-radius:20px;padding:22px;background:#faf9f4;color:inherit;overscroll-behavior:contain}
-#joyRoom::backdrop{background:#101710b5}body:has(dialog[open]){overflow:hidden}
-#joyRoom h2{font:normal clamp(26px,3vw,42px) Georgia;letter-spacing:-1px;margin:10px 0 16px}
-.reference,.actions{display:flex;align-items:center;gap:12px}.actions{flex-wrap:wrap;gap:8px}
-.instructions{flex:1;min-width:0}.instructions label{display:block;margin:0 0 5px;font-weight:bold}
-#sample{width:13%;max-height:120px;object-fit:contain}
-#editPrompt{width:100%;padding:9px;border:1px solid #c7cfc3;border-radius:9px;font:14px/1.4 Arial;resize:vertical;box-sizing:border-box}
-#joyRoom button{padding:9px 15px}#joyRoom a{color:#23402d;font-size:13px}#joyRoom p{font-size:13px;margin:12px 0}
-#joyHost iframe{display:block;width:100%;height:max(650px,80dvh);border:1px solid #ccc;border-radius:12px;background:white}
-#joyRoom.running h2,#joyRoom.running #consent,#joyRoom.running #sample,#joyRoom.running .instructions label,#joyRoom.running textarea{display:none}
-#joyRoom.running .actions{margin:5px 0}
-@media(max-width:650px){#joyRoom{padding:14px}#sample{width:18%}#joyRoom button{font-size:12px;padding:9px}#editPrompt{font-size:16px}}
+#gpu{border:1px solid #cdd2c6;border-radius:15px;padding:14px;margin:12px 0}
+#gpu p{font-size:13px;margin:9px 0}#gpu a{color:#2d5137;font-size:13px}
+#ai{width:100%;background:#233c2b;color:white;margin:5px 0 10px}
+#probe{padding:6px 12px}#ai:disabled{cursor:default}
 </style>
 <header><strong id="brand">loom.</strong><small id="privacy">On-device • Lite</small></header>
 <main><section>
 <nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">AR camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas><div id="guide" hidden></div>
 <div class="tool"><button id="compare">Show original</button><button id="save">Save look ↓</button></div></section>
-<aside><b>Studio 03 &nbsp; / &nbsp; Local preview</b><h1>Fitting room</h1><p>Choose a top. Stand back so the camera sees your waist and both arms.</p>
+<aside><b>LOOM 04 &nbsp; / &nbsp; Fitting studio</b><h1>Fitting room</h1><p>Choose a top. Stand back so the camera sees your waist and both arms.</p>
 <div class="grid" id="items"></div>
-<button id="joyOpen">Real-Time Outfit Change · JoyAI ↗</button><button id="upload">＋ &nbsp; Add your own top</button>
+<button id="upload">＋ &nbsp; Add your own top</button>
 <p style="font-size:12px">Use a front-facing cutout or a flat lay on white.</p>
-<hr><div class="row"><b>Fine-tune</b><button id="reset">Reset</button></div>
+<div id="gpu">
+<div class="row"><b>Live AI · Own server</b><button id="probe">Check GPU</button></div>
+<p id="gpuStatus" role="status">Checking availability…</p>
+<button id="ai" disabled>Start AI outfit change</button>
+<a href="https://github.com/vishwajeetguru/loom-virtual-tryon#run-your-own-gpu" target="_blank" rel="noopener">GPU setup instructions ↗</a>
+</div><div id="arControls"><div class="row"><b>AR adjustments</b><button id="reset">Reset</button></div>
 <div id="controls"></div>
-<div class="row"><button id="track">Enable body tracking</button><small>AR estimate</small></div>
+<div class="row"><button id="track">Enable body tracking</button><small>AR estimate</small></div></div>
 <p id="note" role="status">Drag the top to position it. This preview estimates appearance only.</p>
-<button hidden id="ai">Start server AI</button></aside></main>
+</aside></main>
 <input type=file hidden id="person" accept="image/png,image/jpeg,image/webp"><input type=file hidden id="topfile" accept="image/png,image/jpeg,image/webp">
 <video hidden muted playsinline id="cam"></video>
-<dialog id="joyRoom" aria-labelledby="joyTitle">
- <div class="row"><b>LOOM &nbsp; / &nbsp; JoyAI Video Edit</b><button id="exitJoy">Close ×</button></div>
- <h2 id="joyTitle">Real-Time Outfit Change</h2>
- <div class="reference"><img id="sample" alt="Selected top"><div class="instructions">
- <label for="editPrompt">Outfit instruction</label>
- <textarea id="editPrompt" rows="3" maxlength="600"></textarea>
- <div class="actions"><button id="copyPrompt">Copy prompt</button><button id="saveTop">Save reference</button><span id="copyStatus" role="status"></span></div>
- </div></div>
- <p id="consent">This opens the official JoyAI demo hosted by Hugging Face. If you start its camera or upload files, that service processes them. LOOM does not transfer your photos, camera or selected top automatically. GPU availability and usage limits apply.</p>
- <div class="actions"><button id="launchJoy" class="active">Load JoyAI demo</button><a href="https://huggingface.co/spaces/wxDai/joyai-video-edit" target="_blank" rel="noopener noreferrer">Open on Hugging Face ↗</a></div>
- <p id="steps">Choose EN in JoyAI, start its camera, paste the prompt and send. To match a product, use + to attach the saved reference. If the embedded camera is blocked, open Hugging Face above.</p>
- <div id="joyHost"></div>
-</dialog>
-<script src="studio.js?v=30"></script></html>
+<script src="studio.js?v=40"></script></html>

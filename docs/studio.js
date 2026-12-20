@@ -192,7 +192,7 @@ $('track').onclick=async()=>{
  const {FilesetResolver,PoseLandmarker}=await import(root+'/vision_bundle.mjs')
  tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1})
  }
- toggle(true);detect();render()
+ if(!ai){toggle(true);detect();render()}
  }catch(err){console.error('Pose tracking',err);clearPose();toggle(false);render();note('Tracking unavailable. Check your connection and retry.')}
  finally{$('track').disabled=false}
 }
@@ -205,35 +205,36 @@ function loop(t){
  }
  request=requestAnimationFrame(loop)
 }
-function switchTo(id,img){
+function switchTo(id,img,forAI=false){
  stopAI();cancelAnimationFrame(request)
  if(id!=='live'){stream?.getTracks().forEach(t=>t.stop());cam.srcObject=null;stream=null}
  mode=id;source=img;clearPose();previous=-1;compare(false);reset()
  for(const key of ['demo','photo','live'])$(key).classList.toggle('active',key===mode)
  $('live').textContent=id==='live'?'Stop camera':'AR camera'
  note(id==='demo'?'Drag the top to position it. Preview only, not a size prediction.':'Keep your torso visible. Enable tracking or drag the garment.')
- if(tracking){try{detect();render()}catch{clearPose();toggle(false);render();note('Tracking paused. Retry body tracking.')}}else if(!$('track').disabled)$('track').click()
+ if(forAI){toggle(false);clearPose()}else if(tracking){try{detect();render()}catch{clearPose();toggle(false);render();note('Tracking paused. Retry body tracking.')}}else if(!ai&&!$('track').disabled&&id!=='demo')$('track').click()
  if(id==='live')request=requestAnimationFrame(loop)
 }
 $('demo').onclick=()=>switchTo('demo',model)
-$('live').onclick=async()=>{
- if(mode==='live')return switchTo('demo',model)
+async function startCamera(forAI=false){
+ if(mode==='live')return forAI?true:switchTo('demo',model)
  $('live').disabled=true
  try{
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:720},height:{ideal:540}},audio:false})
- cam.srcObject=stream;await cam.play();switchTo('live',cam)
+ cam.srcObject=stream;await cam.play();switchTo('live',cam,forAI);return true
  }catch{stream?.getTracks().forEach(t=>t.stop());note('Camera unavailable. Use localhost or HTTPS, allow camera access, or select My photo.')}
  finally{$('live').disabled=false}
 }
+$('live').onclick=()=>startCamera()
 window.addEventListener('pagehide',()=>{stopAI();stream?.getTracks().forEach(t=>t.stop())})
-function select(img,button){stopAI();reset();shirt=img;selected=button;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false)}
+function select(img,button){const restart=!!ai;stopAI();reset();shirt=img;selected=button;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false);if(restart)connectAI()}
 for(const [button,input] of [['photo','person'],['upload','topfile']]){
  $(button).onclick=()=>$(input).click()
  $(input).onchange=async e=>{
  const f=e.target.files[0];e.target.value='';if(!f)return
  if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>15000000)return note('Select a PNG, JPG or WebP under 15 MB.')
  const url=URL.createObjectURL(f)
- try{const img=await image(url);if(input==='person')switchTo('photo',img);else{select(cutout(img),null);note('Custom top loaded. Drag it into position.')}}catch(err){note(err.message)}finally{URL.revokeObjectURL(url)}
+ try{const img=await image(url);if(input==='person')switchTo('photo',img);else{select(cutout(img),null);if(!ai)note('Custom top loaded. Drag it into position.')}}catch(err){note(err.message)}finally{URL.revokeObjectURL(url)}
  }
 }
 async function init(){
@@ -246,10 +247,8 @@ async function init(){
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
  }
- $('ai').hidden=!cfg.joy; $('track').click(); if(params.get('mode')==='joy')$('joyOpen').click()
+ checkGPU(); if(!['127.0.0.1','localhost'].includes(location.hostname))$('track').click()
 }
-// The public demo owns its own camera and file picker. No cross-origin media forwarding.
-const joyRoom=$('joyRoom')
 function garmentReference(){
  const ref=sheet(768,768),g=ref.getContext('2d')
  const width=shirt.naturalWidth||shirt.width,height=shirt.naturalHeight||shirt.height
@@ -263,41 +262,27 @@ function outfitPrompt(){
  const garment=looks[selected?.textContent]||'the garment in the attached reference image'
  return 'Replace only the person’s top with '+garment+'. Match the reference garment when supplied. Keep the face, hair, hands, body proportions, motion and background unchanged. Make the fabric follow the shoulders and arms with natural folds, lighting and shadows.'
 }
-$('joyOpen').onclick=()=>{
- if(!shirt||$('live').disabled)return note('Wait for camera or product loading to finish.')
- if(mode==='live')switchTo('demo',model)
- $('sample').src=garmentReference()
- $('editPrompt').value=outfitPrompt()
- $('copyStatus').textContent=''
- joyRoom.showModal()
- joyRoom.scrollTop=0
+let online=false,checking=false
+async function checkGPU(){
+ if(checking||ai)return
+ checking=true;online=false
+ const state=$('gpuStatus')
+ $('ai').disabled=true
+ try{
+  if(!['127.0.0.1','localhost'].includes(location.hostname)){
+   state.textContent='AI offline · Open your own running LOOM server to change outfits. This page has AR only.'
+   $('probe').hidden=true
+   return
+  }
+  state.textContent='Checking your GPU…'
+  const r=await fetch('/api/v1/health',{cache:'no-store',signal:AbortSignal.timeout(4500)})
+  const info=await r.json()
+  online=r.ok&&info.engine==='loom'&&info.gpu==='ready'
+  state.textContent=online?'GPU ready · Your camera and garment will go to this LOOM server.':({disabled:'GPU mode off · Start with bash loom.sh run.',loading:'Model loading · Check again shortly.',error:'Model failed to load. Check the GPU console.'}[info.gpu]||'GPU offline or warming up. Check again shortly.')
+ }catch{state.textContent='Could not reach your LOOM server.'}
+ finally{checking=false;$('ai').disabled=!online}
 }
-$('copyPrompt').onclick=async()=>{
- try{await navigator.clipboard.writeText($('editPrompt').value);$('copyStatus').textContent='Copied'}
- catch{$('editPrompt').style.display='block';$('editPrompt').select();$('copyStatus').textContent='Copy the highlighted text.'}
-}
-$('saveTop').onclick=()=>{
- const link=document.createElement('a');link.href=$('sample').src;link.download='loom-reference.jpg';link.click()
-}
-function unloadJoy(){
- $('joyHost').replaceChildren();joyRoom.classList.remove('running')
- $('launchJoy').textContent='Load JoyAI demo'
-}
-$('launchJoy').onclick=()=>{
- if($('joyHost').firstChild){unloadJoy();return}
- const frame=document.createElement('iframe')
- frame.title='JoyAI Video Edit • Hugging Face'
- frame.referrerPolicy='no-referrer'
- frame.allow="camera https://wxdai-joyai-video-edit.hf.space; microphone 'none'"
- frame.src='https://wxdai-joyai-video-edit.hf.space/?__theme=light'
- $('joyHost').append(frame);joyRoom.classList.add('running')
- $('launchJoy').textContent='Stop demo'
- joyRoom.scrollTop=0
-}
-$('exitJoy').onclick=()=>joyRoom.close()
-joyRoom.addEventListener('close',unloadJoy)
-window.addEventListener('pagehide',unloadJoy)
-
+$('probe').onclick=checkGPU
 init().catch(()=>note('Could not load the catalog. Check product files and restart the server.'))
 
 // The operator must explicitly enable a same-origin WebSocket reverse proxy.
@@ -306,17 +291,22 @@ function stopAI(reason){
  const job=ai;ai=null;clearInterval(job.timer);clearTimeout(job.timeout);clearInterval(job.ping)
  if(job.ws.readyState===1)job.send({type:'stop'})
  job.ws.close();job.frame?.close()
- $('privacy').textContent='On-device preview';$('ai').textContent='Start server AI'
- note(reason||'Server stream stopped.');render()
+ $('privacy').textContent='On-device preview';$('ai').textContent='Start AI outfit change';$('arControls').hidden=false;$('save').disabled=false
+ note(reason||'AI stopped.');render();if(reason&&mode==='live'){switchTo('demo',model);note(reason);checkGPU()}
 }
-$('ai').onclick=()=>{
- if(ai)return stopAI()
- if(mode!=='live')return note('Start AR camera first.')
- if(!confirm('Send live camera frames and this garment to '+location.host+' for AI processing? Stop server AI to end transmission.'))return
+$('ai').onclick=async()=>{
+ if(ai){switchTo('demo',model);return}
+ if(!online||!shirt||$('live').disabled)return
+ if(!confirm('Send video and garment images to your LOOM server at '+location.host+'? Switching tops sends the new selection. Stop AI ends the camera.'))return
+ $('ai').disabled=true
+ try{if(await startCamera(true))connectAI()}finally{$('ai').disabled=false}
+}
+function connectAI(){
+ compare(false);clearPose();toggle(false);$('arControls').hidden=true;$('save').disabled=true
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
  const send=msg=>ws.send(JSON.stringify({session_id:'1',...msg}))
- const job=ai={ws,send};let seq=0,recv=0,busy=false,decoding=false
- $('privacy').textContent='Server AI • sending video';$('ai').textContent='Stop server AI';note('Connecting to server…')
+ const job=ai={ws,send};$('guide').hidden=true;let seq=0,recv=0,busy=false,decoding=false
+ $('privacy').textContent='AI • connecting';$('ai').textContent='Stop AI & camera';note('Connecting to server…')
  const guard=()=>{clearTimeout(job.timeout);job.timeout=setTimeout(()=>{if(ai===job)stopAI('Server timed out.')},60000)}
  guard()
  ws.onclose=()=>{if(ai===job)stopAI('Server disconnected. Check the GPU service.')}
@@ -330,13 +320,13 @@ $('ai').onclick=()=>{
   const f=await createImageBitmap(e.data)
   decoding=false
   if(job!==ai)return f.close()
-  job.frame?.close();job.frame=f;render();note('Server AI active. Change garments to stop this session.');return
+  job.frame?.close();job.frame=f;$('save').disabled=false;$('privacy').textContent='AI • live';render();note('AI video active. Select another top to change outfits.');return
  }
  const msg=JSON.parse(e.data)
  if(msg.type==='queue_position')note('Waiting for a GPU session…')
  if(msg.type==='session_granted'){
   const refImage=garmentReference()
-  send({type:'start',prompt:outfitPrompt(),width:840,height:480,fps:24,num_inference_steps:2,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:0,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:refImage})
+  send({type:'start',prompt:outfitPrompt(),width:840,height:480,fps:24,num_inference_steps:2,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:600,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:refImage})
  }
  if(msg.type==='started'&&!job.timer){
   const c=sheet(msg.width||840,msg.height||480),g=c.getContext('2d')
@@ -345,7 +335,7 @@ $('ai').onclick=()=>{
   job.timer=setInterval(()=>{
    if(busy||ws.readyState!==1||ws.bufferedAmount>350000||cam.readyState<2)return
    const s=Math.min(c.width/cam.videoWidth,c.height/cam.videoHeight),w=cam.videoWidth*s,h=cam.videoHeight*s
-   g.fillStyle='#111';g.fillRect(0,0,c.width,c.height);g.drawImage(cam,(c.width-w)/2,(c.height-h)/2,w,h)
+   g.fillStyle='#111';g.fillRect(0,0,c.width,c.height);g.save();g.translate(c.width,0);g.scale(-1,1);g.drawImage(cam,(c.width-w)/2,(c.height-h)/2,w,h);g.restore()
    busy=true;c.toBlob(blob=>{busy=false;if(blob&&ai===job&&ws.readyState===1){send({type:'frame_meta',seq:++seq,t_capture_ms:Date.now()});ws.send(blob)}},'image/jpeg',.85)
   },1000/24)
  }

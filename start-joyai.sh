@@ -8,7 +8,7 @@ export JOYOMNI_LOW_VRAM=1 JOYOMNI_FP8_FAST_ACCUM=1
 export JOYOMNI_CACHE_ROOT="${JOYOMNI_CACHE_ROOT:-$PWD/deps/cache_loom}"
 mkdir -p "$JOYOMNI_CACHE_ROOT"
 root="${JOYOMNI_CKPT_ROOT:-$PWD/deps/checkpoints}"
-python xvideo/serving/serve_joyomni_streaming.py \
+exec python xvideo/serving/serve_joyomni_streaming.py \
  --dit-ckpt "$root/JoyAI-Video-Edit/dit/joyai_video_edit_dit_1101_face++.pth" \
  --vae-ckpt "$root/JoyAI-Video-Edit/vae" --text-encoder-ckpt "$root/MiMo-VL-7B-RL-2508" \
  --device cuda:0 --vae-encode-device cuda:0 --vae-decode-device cuda:0 \

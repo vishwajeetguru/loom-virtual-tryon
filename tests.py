@@ -10,15 +10,8 @@ with sync_playwright() as p:
  url='http://127.0.0.1:3000/'
  for u in [(Path.cwd().parent/'Loom-TryOn.html').as_uri(),url]:
   t.goto(u);t.wait_for_selector('#items button:nth-child(3)')
-  t.click('#joyOpen')
-  assert t.locator('#joyHost iframe').count()==0
-  assert 'forest-green' in t.input_value('#editPrompt')
-  assert t.locator('#sample').get_attribute('src').startswith('data:image/jpeg')
-  t.route('https://wxdai-joyai-video-edit.hf.space/**',lambda route:route.fulfill(body='Demo test'))
-  t.click('#launchJoy')
-  assert t.locator('#joyHost iframe').count()==1
-  t.click('#exitJoy')
-  t.wait_for_selector('#joyHost iframe',state='detached')
+  assert t.locator('#ai').is_disabled()
+  assert not t.locator('#joyHost').count()
   t.click('#items button:nth-child(2)');t.click('#compare');t.click('#compare')
   t.set_input_files('#person','docs/model.jpg');t.wait_for_selector('#photo.active')
   t.set_input_files('#topfile','docs/clay.png');t.get_by_text('Custom top loaded',exact=False).wait_for()
@@ -41,11 +34,12 @@ with sync_playwright() as p:
    else:ws.send(Path('docs/model.jpg').read_bytes())
   ws.on_message(receive);ws.send('{"type":"session_granted"}')
  t.route_web_socket('**/ws',fake)
- t.route('**/catalog.json',lambda route:route.fulfill(json={**json.load(open('docs/catalog.json')),'joy':True}))
+ t.route('**/api/v1/health',lambda route:route.fulfill(json={'engine':'loom','gpu':'ready'}))
  t.on('dialog',lambda d:d.accept())
- t.goto(url);t.click('#live');t.wait_for_selector('#live.active');t.click('#ai')
- t.get_by_text('Server AI active',exact=False).wait_for(timeout=5000)
- t.click('#ai');t.click('#live');t.wait_for_timeout(200)
+ t.goto(url);t.click('#ai')
+ t.get_by_text('AI video active',exact=False).wait_for(timeout=5000)
+ t.click('#items button:nth-child(2)');t.wait_for_timeout(600);t.click('#ai');t.wait_for_timeout(200)
+ assert messages.count('start')==2 and t.evaluate('cam.srcObject===null')
  print(messages[:8],errors)
  assert {'start','frame_meta','ack','stop'}<=set(messages) and not errors
  b.close()

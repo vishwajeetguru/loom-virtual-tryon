@@ -1,60 +1,37 @@
-# Loom • Virtual fitting room
- 
-[Open live fitting room](https://vishwajeetguru.github.io/loom-virtual-tryon/) · [Test store widget](https://vishwajeetguru.github.io/loom-virtual-tryon/shop.html)
+# LOOM | Self-hosted video fitting room
 
-GitHub Pages automatically publishes the docs directory on main. Use the static catalog at docs/catalog.json. The optional Node API and JoyAI GPU service require separate hosting. Leave joy disabled on Pages.
+[Open the AR preview](https://vishwajeetguru.github.io/loom-virtual-tryon/)
 
+GitHub Pages runs the local AR preview. Live AI uses your own JoyAI-Video-Edit worker. There is no public demo iframe, external inference API or subscription. The GPU service is separate from GitHub Pages. This is a single-user workstation setup. The model is upstream JoyAI, not a newly trained model. Results may change logos, faces, details and proportions.
 
-## Real-Time Outfit Change
+## Run your own GPU
 
-[Launch JoyAI from LOOM](https://vishwajeetguru.github.io/loom-virtual-tryon/?mode=joy). The public site embeds the upstream Hugging Face Space only on explicit load. Camera and GPU sessions belong to that service. Click Copy prompt and optionally Save reference, then load the demo, choose EN, attach the reference with +, paste and submit. The cross-origin demo cannot read the local catalog or camera. Close removes its iframe. Availability, terms, accounts and limits are controlled by the Space operator. Do not rely on it for a customer deployment.
+Target profile: Linux x86-64 with an NVIDIA RTX 5090 (32 GB), compatible driver, CUDA 12.8 toolkit with nvcc, Git, Conda, Python build tools, C++ compiler, Node.js 22+ and disk space for large model weights and CUDA builds. The setup checks the first GPU for compute capability 12.0 and at least 30,000 MiB VRAM. The setup and inference still need validation on that hardware. No paid API key is required. Hardware, power and hosting have separate costs.
 
-## पहले इसे चलाएँ
+Run these on your GPU machine. Setup creates a private Conda environment, builds SageAttention and JoyOmni CUDA operators and downloads JoyAI and MiMo weights. Read [upstream deployment notes](https://github.com/jd-opensource/JoyAI-Video-Edit/blob/main/DEPLOYMENT.md) and review model licenses before commercial use.
 
-Node.js 22 या नया इन्स्टॉल करें। Windows पर Start-Windows.bat खोलें। दूसरे सिस्टम पर इस फोल्डर में `node server.mjs` चलाएँ और http://127.0.0.1:3000 खोलें। npm install की जरूरत नहीं है।
-
-My photo या AR camera चुनें। सामने से खड़े हों, दोनों कंधे और कमर दिखाएँ। Add your own top में पारदर्शी PNG डालें। Body tracking अपने आप शुरू होगी। जरूरत हो तो कपड़े को खींचकर सही जगह रखें और Width, Length, Angle बदलें। Save look से फोटो डाउनलोड होगी। Stop camera से कैमरा बंद होगा।
-
-## What runs locally
-
-Lite 02 is a front-facing AR approximation for short sleeves. It uses a textured mesh and estimated forearm occlusion. It cannot infer true sizes, replace existing clothing, reconstruct hidden areas, or simulate real fabric. Hands, hair, and turns can cause artifacts. White background removal is a simple edge flood fill. Use transparent PNGs for white clothing. Demo pictures are generated examples. Tracking is optional and runs in the browser, with a model and JS/WASM downloaded from Google and jsDelivr. Manual controls work without those downloads. The Node service only serves files. It does not accept photos or create accounts.
-
-To serve tracking dependencies yourself, run `node vendor.mjs` with internet access before deployment. This optional download script enables localPose in docs/catalog.json after all downloads complete. Test this on the target browser and review upstream license and notice requirements before redistribution. To rebuild the standalone demo run `node build.mjs`. It writes ../Loom-TryOn.html with remote tracking dependencies and no GPU mode.
-
-## Add your brand
-
-Change brand and products in docs/catalog.json. Use unique IDs and simple filenames. Place cropped transparent PNG or WebP files in public. The first item is the default. Keep catalog data public. GET /api/v1/products returns the catalog with relative image paths. GET /api/v1/health returns {"ok":true}. The catalog API does not render images. Rendering takes place in the widget or through the optional GPU stream.
-
-Open /shop.html for a working example. On your product page use your HTTPS origin and product ID.
-
-```html
-<script src="https://fit.example.com/widget.js"></script>
-<button onclick="LoomTryOn.open('forest')">Try on</button>
+```bash
+git clone https://github.com/vishwajeetguru/loom-virtual-tryon.git
+cd loom-virtual-tryon
+bash loom.sh check
+bash loom.sh setup
+bash loom.sh run
 ```
 
-Or embed directly with an iframe src of https://fit.example.com/?embed=1&sku=forest and allow="camera". Permit the fitting room origin in the parent camera Permissions-Policy and frame-src settings. A phone needs HTTPS on a deployed domain. For WordPress enqueue widget.js and call the same open function from the product button. No secret key belongs in browser code.
+On subsequent launches only run the last command. LOOM_HOME defaults to ~/.local/share/loom-joyai. The server uses loopback ports 3000 (studio) and 8080 (worker). For a remote machine, forward the studio port from your own computer with `ssh -N -L 3000:127.0.0.1:3000 user@your-gpu-host`. Keep both ports private. Use [the local fitting room](http://127.0.0.1:3000/) in the browser on your computer.
 
-## Host
+1. Choose a garment or upload a tightly cropped transparent front view of a top.
+2. Click Check GPU after model warmup. Only a loaded worker enables Start AI outfit change.
+3. Start AI outfit change and allow the camera. Keep your upper body visible. LOOM sends camera frames and a product reference directly through your local server. The launcher omits the worker's optional recording flag.
+4. Select another garment to restart the model session using the same camera. Stop AI & camera ends both. Save look writes a local JPEG.
+5. Stop the worker and gateway with Ctrl+C. Use git pull --ff-only to receive further code updates.
 
-Run `docker build -t loom .` and `docker run --rm -p 127.0.0.1:3000:3000 loom`. Put an HTTPS reverse proxy in front of port 3000. Limit embedding to your shop origins with CSP frame-ancestors. Keep only public assets in docs/.
+The AR camera estimates movement with MediaPipe, a mesh and arm landmarks. It cannot replace the original clothes. Tracking downloads browser components from jsDelivr and Google. For local tracking assets run node vendor.mjs before launching. AI mode on localhost does not require AR tracking.
 
-## Optional GPU experiment
+## Verification
 
-Follow https://github.com/jd-opensource/JoyAI-Video-Edit/blob/main/DEPLOYMENT.md to install the separate CUDA server and checkpoints. None are bundled. After installing the upstream dependencies and checkpoints, activate the JoyAI environment and run `bash start-joyai.sh /path/to/JoyAI-Video-Edit` for the RTX 5090 configuration. The upstream launch script enables recordings by default. The LOOM launcher omits --record-dir and binds to loopback. Verify /health and recording settings before use. Keep port 8080 private. Proxy WebSocket /ws on the fitting room domain to the GPU service. Example Nginx fragment inside an authenticated HTTPS server with origin checks and session limits configured separately:
+Run `python gateway_test.py` with Python and websockets 16 installed. It starts a temporary loopback worker, tests model readiness, rejects unrelated browser origins, and exercises bidirectional binary and control frames. It does not test inference. For UI tests, run node build.mjs, start node server.mjs in a second terminal, and run python tests.py with Python Playwright and Chromium installed. CHROME can specify the browser executable. These tests use synthetic camera and GPU data.
 
-```
-location /ws {
-    proxy_pass http://127.0.0.1:8080/ws;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_read_timeout 180s;
-}
-location / { proxy_pass http://127.0.0.1:3000; }
-```
+## Catalog and embedding
 
-Set "joy": true at the top level in docs/catalog.json. Reload, start AR camera, then Start server AI and consent. The client sends a reference JPEG and camera frames to your server. Stop server AI ends transmission. Check upstream recording, logs, data retention, model terms, user consent and GPU capacity before customer use. Do not expose the demo server directly. Verify session_granted, start, started, frame_meta, JPEG output, ack and stop against your exact upstream revision. Only the simulated protocol was tested. The upstream editor may change identity or garment details. No quality or latency guarantee.
-
-## Tests
-
-Build the standalone file first. With the local server running, Python Playwright and Chromium installed, run `python tests.py`. Set CHROME to the browser executable if needed. Tests use a fake camera and mock GPU socket. Real hardware, tracking downloads, Docker, Windows launcher and production deployment require separate validation.
+Edit docs/catalog.json and add top images to docs/. GitHub Pages publishes that directory from main. The static widget supports AR preview via docs/shop.html. Load widget.js and call LoomTryOn.open('forest') from your store. The optional Node server supplies GET /api/v1/products. The loopback GPU gateway is for private testing. A public multi-customer deployment needs its own authenticated hosting, session limits and privacy review.
