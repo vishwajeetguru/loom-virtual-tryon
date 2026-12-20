@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id), view=$('view'), ctx=view.getContext('2d'),cam=$('cam'),params=new URLSearchParams(location.search)
-const note=t=>$('note').textContent=t
+const note=t=>{if($('note').textContent!==t){$('note').textContent=t;$('guide').hidden=mode==='demo'||!!fit||!!ai||original;$('guide').textContent=t}}
 if(params.has('embed'))document.body.classList.add('embed')
 let mode='demo',model,source,shirt,original=false,fit=null,dx=0,dy=0,drag,tracker,tracking=false,previous=-1,last=0,stream,request=0,selected,ai=null
 const adjustments={}
@@ -38,8 +38,114 @@ function box(){
  const s=mode==='demo'?Math.min(view.height/h,view.width/w*1.52):Math.min(view.width/w,view.height/h)
  return {x:(view.width-w*s)/2,y:(view.height-h*s)/2,w:w*s,h:h*s}
 }
+// A small texture mesh rendered in shoulder space, with camera-space visibility.
+const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v))
+const smooth=v=>{v=clamp(v);return v*v*(3-2*v)}
+const surface=sheet(1,1),paint=surface.getContext('2d',{willReadFrequently:true})
+let cloth,pose,mask,previousPose,textureSource
+function texture(){
+ if(textureSource===shirt)return cloth
+ const c=sheet(600,600),g=c.getContext('2d')
+ g.drawImage(shirt,0,0,600,600)
+ const image=g.getImageData(0,0,600,600).data
+ const id=selected?.textContent
+ // Remove the product photograph's inside back collar, retaining the front placket.
+ if(id){
+  const depth=id==='Clay tee'?.107:id==='Coast shirt'?.221:.196
+  const radius=id==='Clay tee'?.098:.085
+  for(let y=0;y<depth*600;y++)for(let x=220;x<380;x++){
+   const t=y/600/depth
+   const edge=radius*(id==='Clay tee'?Math.sqrt(1-t*t):1-t**1.65)
+   image[(y*600+x)*4+3]*=smooth((Math.abs(x/600-.5)-edge)*240)
+  }
+ }
+ textureSource=shirt;cloth=image;return image
+}
+function drawFit(g,boxRect){
+ const {x,y,w,h}=boxRect
+ const [cx,cy,width,height,theta]=fit||[.495,.336,.284,.455,0]
+ const span=width*w,angle=theta+adjustments.Angle*Math.PI/180,cs=Math.cos(angle),sn=Math.sin(angle)
+ const ox=x+(cx+dx)*w,oy=y+(cy+dy)*h
+ const scale=Math.min(1,500/Math.max(w,h)),W=Math.max(1,Math.round(w*scale)),H=Math.max(1,Math.round(h*scale))
+ if(surface.width!==W||surface.height!==H){surface.width=W;surface.height=H}
+ const input=texture(),frame=paint.createImageData(W,H),pixels=frame.data
+ const at=i=>pose&&pose[i].visibility>.48?[(pose[i].x*w)*scale,pose[i].y*h*scale]:null
+ const angles=[-1,1].map((sign,k)=>{
+  const arm=at(13+k),joint=at(11+k)
+  if(!arm||!joint)return .62
+  const ax=arm[0]-joint[0],ay=arm[1]-joint[1]
+  return clamp(Math.atan2(ay*cs-ax*sn,sign*(ax*cs+ay*sn))-.78,-1.22,.86)
+ })
+ const hipA=at(23),hipB=at(24)
+ const lean=hipA&&hipB?clamp(((hipA[0]+hipB[0])*.5/scale-cx*w+sn*height*h*.75)/span,-.48,.48):0
+ const length=height*h/span*adjustments.Length/100
+ const wide=adjustments.Width/100
+ function vertex(u,v){
+  const sign=u<.5?-1:1,d=Math.abs(u-.5),side=sign>0?1:0
+  const sleeve=smooth((d-.245)/.125)*(1-smooth((v-.48)/.12))
+  const a=angles[side]*sleeve,ca=Math.cos(a),sa=Math.sin(a)
+  const taper=1-.095*Math.sin(v*Math.PI)
+  const X=d*1.98*taper,Y=(v-.138)*length
+  const px=(.48+(X-.48)*ca-(Y+.055)*sa)*sign*wide
+  const py=-.055+(X-.48)*sa+(Y+.055)*ca
+  const bend=lean*smooth(v*1.13)*(1-sleeve)
+  const fold=.019*Math.sin(15*u+6*v+lean*4)*v*v
+  return [(ox-x+span*(px*cs-(py+fold)*sn+bend))*scale,(oy-y+span*(px*sn+(py+fold)*cs))*scale,u,v]
+ }
+ // Barycentric scan conversion avoids visible seams between adjacent cloth patches.
+ function triangle(A,B,C){
+  const [x0,y0,u0,v0]=A,bx=B[0]-x0,by=B[1]-y0,cx=C[0]-x0,cy=C[1]-y0
+  const det=bx*cy-by*cx
+  if(det<.001)return
+  const left=Math.max(0,Math.ceil(Math.min(x0,B[0],C[0]))),right=Math.min(W-1,Math.floor(Math.max(x0,B[0],C[0])))
+  const top=Math.max(0,Math.ceil(Math.min(y0,B[1],C[1]))),bottom=Math.min(H-1,Math.floor(Math.max(y0,B[1],C[1])))
+  for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){
+   const s=((i-x0)*cy-(j-y0)*cx)/det,t=((j-y0)*bx-(i-x0)*by)/det
+   if(s<-.0001||t<-.0001||s+t>1.0001)continue
+   const u=u0+s*(B[2]-u0)+t*(C[2]-u0),v=v0+s*(B[3]-v0)+t*(C[3]-v0)
+   const n=4*(Math.min(599,Math.floor(v*600))*600+Math.min(599,Math.floor(u*600)))
+   if(!input[n+3])continue
+   const k=(j*W+i)*4
+   const shade=1.045-.24*Math.pow(Math.abs(u-.5)*2,2)-.075*Math.sin(v*3.14)+.04*Math.cos(u*23+v*3+lean*5)
+   for(let c=0;c<3;c++)pixels[k+c]=input[n+c]*shade
+   pixels[k+3]=input[n+3]
+  }
+ }
+ let row
+ for(let j=0;j<=18;j++){
+  const next=Array.from({length:25},(_,i)=>vertex(i/24,j/18))
+  if(row)for(let i=0;i<24;i++){triangle(row[i],row[i+1],next[i]);triangle(next[i],row[i+1],next[i+1])}
+  row=next
+ }
+ if(mask){
+  const {data,width:mw,height:mh}=mask
+  const margin=Math.max(1,Math.round(span/w*mw*.045))
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+   const k=(j*W+i)*4+3
+   if(!pixels[k])continue
+   const col=Math.floor(i/W*mw),mx=mode==='live'?mw-1-col:col,my=Math.floor(j/H*mh)*mw
+   const coverage=Math.max(data[my+mx],data[my+Math.max(0,mx-margin)],data[my+Math.min(mw-1,mx+margin)])
+   pixels[k]*=smooth((coverage-.12)/.5)
+  }
+ }
+ paint.putImageData(frame,0,0)
+ // Restore visible forearms and hands crossing in front of the shirt.
+ if(pose){
+  paint.save();paint.globalCompositeOperation='destination-out';paint.lineCap='round';paint.lineJoin='round'
+  for(const side of [0,1]){
+   const elbow=at(13+side),wrist=at(15+side)
+   if(!elbow||!wrist||pose[15+side].z>pose[11+side].z+.08)continue
+   const stroke=(a,b,r)=>{if(!b)return;paint.lineWidth=span*scale*r;paint.beginPath();paint.moveTo(...a);paint.lineTo(...b);paint.stroke()}
+   stroke(elbow,wrist,.182)
+   for(const i of [17,19,21])stroke(wrist,at(i+side),.153)
+  }
+  paint.restore()
+ }
+ g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.drawImage(surface,x,y,w,h);g.restore()
+}
+
 function render(){
- if(!source||!shirt)return
+ if(!source||!shirt||!view.width||!view.height)return
  const {x,y,w,h}=box(),g=ctx
  g.fillStyle='#e6e3db';g.fillRect(0,0,view.width,view.height)
  if(ai?.frame&&!original){
@@ -47,11 +153,8 @@ function render(){
   g.drawImage(f,(view.width-f.width*s)/2,(view.height-f.height*s)/2,f.width*s,f.height*s);return
  }
  g.save();if(mode==='live'){g.translate(view.width,0);g.scale(-1,1)}g.drawImage(source,x,y,w,h);g.restore()
- if(original||ai||tracking&&!fit&&mode==='live')return
- const [cx,cy,width,height,angle]=fit|| (mode==='demo'?[.496,.309,.55,.455,0]:[.5,.34,.62,.62*w/h,0])
- const a=width*w*adjustments.Width/100,b=height*h*adjustments.Length/100
- g.save();g.translate(x+(cx+dx)*w,y+(cy+dy)*h);g.rotate(angle+adjustments.Angle*Math.PI/180)
- g.shadowColor='#100b0638';g.shadowBlur=w*.009;g.shadowOffsetY=h*.005;g.drawImage(shirt,-a/2,-b*.16,a,b);g.restore()
+ if(original||ai||(!fit&&mode!=='demo'))return
+ drawFit(g,{x,y,w,h})
 }
 new ResizeObserver(()=>{view.width=view.clientWidth*2;view.height=view.clientHeight*2;render()}).observe(view)
 view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,dx,dy]}
@@ -60,35 +163,56 @@ view.onlostpointercapture=()=>drag=null
 function compare(v){original=v;$('compare').textContent=v?'Show look':'Show original';render()}
 $('compare').onclick=()=>compare(!original)
 $('save').onclick=()=>{const a=document.createElement('a');a.download='look.jpg';a.href=view.toDataURL('image/jpeg',.94);a.click()}
+function clearPose(){pose=mask=fit=previousPose=null}
 function detect(){
- const p=tracker.detect(source).landmarks[0]
- if(!p||Math.min(p[11].visibility,p[12].visibility)<.5){fit=null;note('Face the camera with both shoulders visible. Drag manually if needed.');return}
- const w=source.videoWidth||source.width,h=source.videoHeight||source.height,m=mode==='live',a=p[11],b=p[12],span=Math.hypot((a.x-b.x)*w,(a.y-b.y)*h)
- const center=(a.x+b.x)/2,level=(a.y+b.y)/2,hip=(p[23].y+p[24].y)/2
- const length=Math.max(1.34*span,Math.min(1.95*span,(hip-level)*h*1.22))
- const target=[m?1-center:center,level,span*1.97/w,length/h,(m?-1:1)*Math.atan2((a.y-b.y)*h,Math.abs(a.x-b.x)*w)]
- fit=fit&&m?target.map((v,i)=>fit[i]*.58+v*.42):target
- note('Shoulders detected. Drag or adjust the sliders to refine placement.')
+ const result=tracker.detect(source)
+ const p=result.landmarks[0],seg=result.segmentationMasks?.[0]
+ const m=mode==='live',w=source.videoWidth||source.width,h=source.videoHeight||source.height
+ try{
+  let problem=''
+  if(!p||Math.min(p[11].visibility,p[12].visibility)<.6)problem='Face the camera and keep both shoulders visible.'
+  else{
+   const span=Math.hypot((p[11].x-p[12].x)*w,(p[11].y-p[12].y)*h)
+   const level=(p[11].y+p[12].y)/2
+   if(span>w*.68||level+span/h*1.02>1||Math.min(p[11].x,p[12].x)<.07||Math.max(p[11].x,p[12].x)>.93)problem=m?'Step back until your waist and both arms are visible.':'Choose a wider photo showing your waist and both arms.'
+   else if(span<w*.12||p[11].x<=p[12].x)problem='Face forward and move closer.'
+  }
+  if(problem){clearPose();note(problem);return}
+  pose=p.map((_,i)=>{
+   const n=p[m||!i?i:i%2?i+1:i-1],old=previousPose?.[i]
+   const tx=m?1-n.x:n.x,ty=n.y
+   const a=old&&m?clamp(Math.hypot(tx-old.x,ty-old.y)*9,.32,.95):1
+   return {...n,x:old?old.x+(tx-old.x)*a:tx,y:old?old.y+(ty-old.y)*a:ty}
+  })
+  previousPose=pose
+  const a=pose[11],b=pose[12],cx=(a.x+b.x)/2,cy=(a.y+b.y)/2
+  const span=Math.hypot((b.x-a.x)*w,(b.y-a.y)*h)
+  const hips=(pose[23].y+pose[24].y)/2
+  const length=clamp((hips-cy)*h*1.37,span*1.51,span*1.87)
+  fit=[cx,cy,span/w,length/h,Math.atan2((b.y-a.y)*h,(b.x-a.x)*w)]
+  mask=seg?{width:seg.width,height:seg.height,data:seg.getAsFloat32Array().slice()}:null
+  note('Tracking shoulders, arms and waist. Stay front-facing for the best preview.')
+ }finally{seg?.close()}
 }
 function toggle(on){tracking=on;$('track').textContent=on?'Stop tracking':'Enable body tracking'}
 $('track').onclick=async()=>{
- if(tracking){toggle(false);return}
+ if(tracking){toggle(false);clearPose();render();note('Tracking off.');return}
  $('track').disabled=true;note('Loading pose model…')
  try{
  if(!tracker){
  const root=window.localPose?".":'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
  const {FilesetResolver,PoseLandmarker}=await import(root+'/vision_bundle.mjs')
- tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1})
+ tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1,outputSegmentationMasks:true})
  }
  toggle(true);detect();render()
- }catch{toggle(false);note('Tracking unavailable. Check internet access or drag the top manually.')}
+ }catch{clearPose();toggle(false);render();note('Tracking unavailable. Check your connection and retry.')}
  finally{$('track').disabled=false}
 }
 function loop(t){
  if(mode!=='live')return
  if(cam.readyState>=2&&previous!==cam.currentTime){
  previous=cam.currentTime
- if(tracking&&!ai&&t-last>66){last=t;try{detect()}catch{toggle(false);note('Tracking paused. Use manual placement.')}}
+ if(tracking&&!ai&&t-last>52){last=t;try{detect()}catch{clearPose();toggle(false);note('Tracking paused. Retry body tracking.')}}
  render()
  }
  request=requestAnimationFrame(loop)
@@ -96,11 +220,11 @@ function loop(t){
 function switchTo(id,img){
  stopAI();cancelAnimationFrame(request)
  if(id!=='live'){stream?.getTracks().forEach(t=>t.stop());cam.srcObject=null;stream=null}
- mode=id;source=img;fit=null;compare(false);reset()
+ mode=id;source=img;clearPose();previous=-1;compare(false);reset()
  for(const key of ['demo','photo','live'])$(key).classList.toggle('active',key===mode)
  $('live').textContent=id==='live'?'Stop camera':'Live camera'
  note(id==='demo'?'Drag the top to position it. Preview only, not a size prediction.':'Keep your torso visible. Enable tracking or drag the garment.')
- if(tracking)detect()
+ if(tracking){try{detect();render()}catch{clearPose();toggle(false);render();note('Tracking paused. Retry body tracking.')}}else if(!$('track').disabled)$('track').click()
  if(id==='live')request=requestAnimationFrame(loop)
 }
 $('demo').onclick=()=>switchTo('demo',model)
@@ -108,13 +232,13 @@ $('live').onclick=async()=>{
  if(mode==='live')return switchTo('demo',model)
  $('live').disabled=true
  try{
- stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:960},height:{ideal:720}},audio:false})
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:720},height:{ideal:540}},audio:false})
  cam.srcObject=stream;await cam.play();switchTo('live',cam)
  }catch{stream?.getTracks().forEach(t=>t.stop());note('Camera unavailable. Use localhost or HTTPS, allow camera access, or select My photo.')}
  finally{$('live').disabled=false}
 }
 window.addEventListener('pagehide',()=>{stopAI();stream?.getTracks().forEach(t=>t.stop())})
-function select(img,button){stopAI();shirt=img;selected=button;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false)}
+function select(img,button){stopAI();reset();shirt=img;selected=button;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false)}
 for(const [button,input] of [['photo','person'],['upload','topfile']]){
  $(button).onclick=()=>$(input).click()
  $(input).onchange=async e=>{
@@ -134,7 +258,7 @@ async function init(){
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
  }
- $('ai').hidden=!cfg.joy
+ $('ai').hidden=!cfg.joy; $('track').click()
 }
 init().catch(()=>note('Could not load the catalog. Check product files and restart the server.'))
 

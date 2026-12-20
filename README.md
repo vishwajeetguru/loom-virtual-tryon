@@ -9,11 +9,11 @@ GitHub Pages automatically publishes the docs directory on main. Use the static 
 
 Node.js 22 या नया इन्स्टॉल करें। Windows पर Start-Windows.bat खोलें। दूसरे सिस्टम पर इस फोल्डर में `node server.mjs` चलाएँ और http://127.0.0.1:3000 खोलें। npm install की जरूरत नहीं है।
 
-My photo या Live camera चुनें। सामने से खड़े हों, दोनों कंधे और कमर दिखाएँ। Add your own top में पारदर्शी PNG डालें। Enable body tracking दबाएँ। जरूरत हो तो कपड़े को खींचकर सही जगह रखें और Width, Length, Angle बदलें। Save look से फोटो डाउनलोड होगी। Stop camera से कैमरा बंद होगा।
+My photo या Live camera चुनें। सामने से खड़े हों, दोनों कंधे और कमर दिखाएँ। Add your own top में पारदर्शी PNG डालें। Body tracking अपने आप शुरू होगी। जरूरत हो तो कपड़े को खींचकर सही जगह रखें और Width, Length, Angle बदलें। Save look से फोटो डाउनलोड होगी। Stop camera से कैमरा बंद होगा।
 
 ## What runs locally
 
-This is a front-view upper-body overlay for short sleeve tops. It estimates a transform from shoulders and hips. It cannot measure size, remove underlying clothes, generate fabric physics, or mask hands, hair and turns. White background removal is a simple edge flood fill. Use transparent PNGs for white clothing. Demo pictures are generated examples. Tracking is optional and runs in the browser, with a model and JS/WASM downloaded from Google and jsDelivr. Manual controls work without those downloads. The Node service only serves files. It does not accept photos or create accounts.
+Lite 02 is a front-facing AR approximation for short sleeves. It uses a textured mesh, a person mask, and estimated forearm occlusion. It cannot infer true sizes, replace existing clothing, reconstruct hidden areas, or simulate real fabric. Hands, hair, and turns can cause artifacts. White background removal is a simple edge flood fill. Use transparent PNGs for white clothing. Demo pictures are generated examples. Tracking is optional and runs in the browser, with a model and JS/WASM downloaded from Google and jsDelivr. Manual controls work without those downloads. The Node service only serves files. It does not accept photos or create accounts.
 
 To serve tracking dependencies yourself, run `node vendor.mjs` with internet access before deployment. This optional download script enables localPose in docs/catalog.json after all downloads complete. Test this on the target browser and review upstream license and notice requirements before redistribution. To rebuild the standalone demo run `node build.mjs`. It writes ../Loom-TryOn.html with remote tracking dependencies and no GPU mode.
 

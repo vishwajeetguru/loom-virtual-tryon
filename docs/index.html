@@ -2,20 +2,22 @@
 <style>
 *{box-sizing:border-box}body{background:#f7f6f1;color:#222820;margin:auto;padding:0 5vw 24px;font:14px Arial,sans-serif;max-width:1320px}header,.row,nav,.tool{display:flex;align-items:center;justify-content:space-between;gap:8px}header{padding:20px 0;border-bottom:1px solid #d9d9ce;margin-bottom:28px}strong{font: bold 31px Georgia;letter-spacing:-2px}small,b{font:600 10px Arial;letter-spacing:1.4px;text-transform:uppercase}header small:before{content:'●';color:#799354;margin-right:7px}main{display:grid;grid-template-columns:1.35fr 1fr;gap:5vw;align-items:center}section{position:relative;border-radius:20px;overflow:hidden;background:#e7e4dc}canvas{width:100%;height:clamp(470px,74vh,790px);display:block;touch-action:none;cursor:move}nav,.tool{position:absolute;left:16px;right:16px}nav{top:16px;background:#fbfaf5ed;border-radius:40px;padding:4px;right:auto;gap:0}.tool{bottom:16px}nav{position:static;margin:7px auto;width:max-content}canvas{height:clamp(430px,68vh,750px)}button{cursor:pointer;color:inherit;background:#fffef9;border:1px solid #d9d9cf;border-radius:28px;font:500 13px Arial;padding:12px 17px}button:hover{border-color:#657653}button.active,#save{background:#233c2b;color:white}nav button{background:none;border:none;padding:10px 15px}h1{font:normal clamp(36px,4.4vw,66px)/1 Georgia;letter-spacing:-2.6px;margin:8px 0 13px}p{color:#63695e;line-height:1.5;margin:8px 0 18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.grid button{border-radius:13px;padding:8px 5px 12px;background:#efeee8;font-size:12px;border:1px solid transparent}.grid img{width:100%;aspect-ratio:1;object-fit:contain;display:block;margin:0 auto 8px}.grid [aria-pressed=true]{border-color:#314b35;background:#e5eadf;box-shadow:0 0 0 1px #314b35}#upload{width:100%;background:transparent;border-style:dashed;border-color:#93998d}hr{border:none;border-top:1px solid #d9d9ce;margin:20px 0}label{display:grid;grid-template-columns:68px 1fr 42px;align-items:center;margin:12px 0;font-size:13px}output{text-align:right}input{accent-color:#294630;width:100%}#reset{border:none;background:none;text-decoration:underline;padding:6px}#note{font-size:13px;min-height:38px;margin-bottom:0}#ai{margin-top:12px}button:disabled{opacity:.6}aside{padding:6px 0}body.embed header{display:none}body.embed{padding:10px}
 @media(max-width:800px){body{padding:0 14px 25px}header{padding:10px 0;margin-bottom:12px}main{display:block}canvas{height:52svh;min-height:335px}aside{margin-top:12px}h1{font-size:34px;margin:3px 0}p{margin:5px 0 10px}.grid{margin:9px 0}.grid img{max-height:94px}nav,.tool{left:10px}nav{top:10px}.tool{bottom:10px;right:10px}}
+#note{background:#e7ebdf;padding:11px;border-radius:10px;color:#233c2b}
+section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;left:50%;transform:translateX(-50%);background:#17261fd9;color:white;font:13px/1.35 Arial;padding:9px 15px;border-radius:16px;width:max-content;max-width:88%;text-align:center}
 </style>
-<header><strong id="brand">loom.</strong><small id="privacy">On-device preview</small></header>
+<header><strong id="brand">loom.</strong><small id="privacy">On-device • Lite</small></header>
 <main><section>
-<nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">Live camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas>
+<nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">Live camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas><div id="guide" hidden></div>
 <div class="tool"><button id="compare">Show original</button><button id="save">Save look ↓</button></div></section>
-<aside><b>Virtual studio &nbsp; / &nbsp; 01</b><h1>Fitting room</h1><p>Choose a top, then try it on with your camera or a photo.</p>
+<aside><b>Live studio &nbsp; / &nbsp; Lite 02</b><h1>Fitting room</h1><p>Choose a top. Stand back so the camera sees your waist and both arms.</p>
 <div class="grid" id="items"></div>
 <button id="upload">＋ &nbsp; Add your own top</button>
 <p style="font-size:12px">Use a front-facing cutout or a flat lay on white.</p>
-<hr><div class="row"><b>Adjust fit</b><button id="reset">Reset</button></div>
+<hr><div class="row"><b>Fine-tune</b><button id="reset">Reset</button></div>
 <div id="controls"></div>
-<div class="row"><button id="track">Enable body tracking</button><small>2D preview</small></div>
+<div class="row"><button id="track">Enable body tracking</button><small>AR estimate</small></div>
 <p id="note" role="status">Drag the top to position it. This preview estimates appearance only.</p>
 <button hidden id="ai">Start server AI</button></aside></main>
 <input type=file hidden id="person" accept="image/png,image/jpeg,image/webp"><input type=file hidden id="topfile" accept="image/png,image/jpeg,image/webp">
 <video hidden muted playsinline id="cam"></video>
-<script src="studio.js"></script></html>
+<script src="studio.js?v=2"></script></html>
