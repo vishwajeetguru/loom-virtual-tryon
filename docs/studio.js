@@ -254,7 +254,7 @@ function sleeveSegment(p,q,start,end,ra,rb){
  const dx=q.x-p.x,dy=q.y-p.y,l2=Math.max(1,dx*dx+dy*dy)
  return {x:p.x,y:p.y,dx,dy,l2,start,end,ra,rb}
 }
-function coatGeometry(W,H,body,top,bottom){
+function coatGeometry(W,H){
  if(!tracker)return null
  if(mode!=='live'||performance.now()-poseTime>65){
   const points=tracker.detect(segmentInput).landmarks[0]
@@ -273,7 +273,7 @@ function coatGeometry(W,H,body,top,bottom){
  if(span<.13*W||span>.86*W)return null
  const cx=(l.x+r.x)/2,cy=(l.y+r.y)/2
  const angle=clamp(Math.atan2(r.y-l.y,r.x-l.x),-.46,.46)
- const length=clamp(((p[23].y+p[24].y)*.5-cy)*1.2,span*1.32,span*1.77)
+ const length=clamp(((p[23].y+p[24].y)*.5-cy)*1.2,span*1.32,span*1.77)+span*.31
  const arms=[],hands=[]
  for(const i of [left,right]){
   const sign=i===left?-1:1
@@ -301,18 +301,18 @@ function jacketPixels(frame,tex,W,H,pixels,shape,mean,solid){
   data[k+3]=0
   if(kind===1||kind===3||kind===5||y<cy-.38*span)continue
   const dx=x-cx,dy=y-cy
-  const v=(dy*cos-dx*sin+.265*span)/length
+  const v=(dy*cos-dx*sin+.385*span)/length
   const u=(dx*cos+dy*sin*(1-smooth(v*1.6)))/span-lean*smooth(v)
   const ax=Math.abs(u)
   if(ax>2.2||v>1.58)continue
-  const half=.57+.026*Math.cos(v*6)
-  const top=.015+Math.max(0,ax-.19)*.37
-  const collar=ax<.182&&v<.092*(1-(ax/.182)**2)
+  const half=.594+.022*Math.cos(v*6)
+  const top=.007+Math.max(0,ax-.19)*.238
+  const collar=ax<.166&&v<.092*(1-(ax/.166)**2)
   let coverage=smooth((half-ax)*55)*smooth((v-top)*84)*smooth((1-v)*85)
   if(collar)coverage=0
   if(kind===0&&v>.22&&ax<.45)coverage=0
   if(kind===2&&v>.24&&ax<.4)coverage=0
-  let tx=.5+u/half*.285,ty=v*.95
+  let tx=.5+u/half*.28,ty=Math.max(v*.947,top+.018)
   let best=1,segment,sign,lower=false
   for(const arm of arms){
    for(let j=0;j<2;j++){
@@ -323,23 +323,25 @@ function jacketPixels(frame,tex,W,H,pixels,shape,mean,solid){
     if(d<best){best=d;segment=s;sign=arm.sign;lower=!!j}
    }
   }
-  if(segment&&(lower||ax>.43||coverage<.5)){
+  if(segment&&(lower||ax>.463||coverage<.5)){
    const s=segment,sx=x-s.x,sy=y-s.y
    const along=(sx*s.dx+sy*s.dy)/s.l2
    const t=clamp(along),radius=s.ra+(s.rb-s.ra)*t
    const across=clamp((sx*s.dy-sy*s.dx)/Math.sqrt(s.l2)/radius,-1,1)
    const f=s.start+t*(s.end-s.start)
-   if(!lower||along<.98){
+   if(lower?along<.98:along>-.22){
     tx=(sign<0?.14:.86)+sign*.075*f+across*.048
-    ty=.20+f*.777
-    coverage=Math.max(coverage,smooth((1-best)*8))
+    ty=.205+f*.77+Math.min(0,along)*.26
+    coverage=Math.max(coverage,smooth((1-best)*8)*(lower?1:smooth((v-top+.005)*75)))
    }
   }
   if(!coverage||tx<0||tx>1||ty<0||ty>1)continue
-  if(kind===2&&hands.some(s=>distanceToArm(s,x,y)<1))continue
-  const off=(Math.round(ty*599)*600+Math.round(tx*599))*4
-  if(tex[off+3]<80||Math.min(tex[off],tex[off+1],tex[off+2])>222)continue
-  const shade=kind===4?clamp(1+.43*(light-mean)/(mean+38),.65,1.35):1
+  if(kind===2&&hands.some(s=>distanceToArm(s,x,y)<1&&(x-s.x)*s.dx+(y-s.y)*s.dy>0))continue
+  let off=(Math.round(ty*599)*600+Math.round(tx*599))*4
+  if(tex[off+3]<80||Math.min(tex[off],tex[off+1],tex[off+2])>222){
+   off=(Math.round(clamp(ty,.19,.92)*599)*600+Math.round(clamp(tx,.24,.76)*599))*4
+  }
+  const shade=kind===4?clamp(1+.36*(light-mean)/(mean+38),.74,1.32):1
   for(let c=0;c<3;c++)data[k+c]=tex[off+c]*shade*(solid?.[c]!==undefined?.48+solid[c]/164:1)
   data[k+3]=255*coverage
  }
@@ -379,8 +381,8 @@ function dyeFabric(w,h){
  // Estimate the torso axis from many scanlines so a raised sleeve has little leverage.
  const body=bodyAxis(pixels,W,H,top,bottom,left,right)
  if(isCoat()){
-  const shape=coatGeometry(W,H,body,top,bottom)
-  if(!shape){activeMask=false;sayFabric(tracker?'Face forward with both shoulders in view.':'Loading sleeve tracking…');return}
+  const shape=coatGeometry(W,H)
+  if(!shape){activeMask=false;sayFabric(tracker?'Face forward with both shoulders in view.':startingPose?'Loading sleeve tracking…':'Sleeve tracking unavailable. Tap Bomber to retry.');return}
   jacketPixels(frame,tex,W,H,pixels,shape,mean,solid)
   layerCtx.putImageData(frame,0,0);activeMask=true
   sayFabric('Jacket preview · Keep your shoulders and wrists in view.')

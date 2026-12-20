@@ -28,6 +28,10 @@ On subsequent launches only run the last command. LOOM_HOME defaults to ~/.local
 
 The AR camera estimates movement with MediaPipe, a mesh and arm landmarks. It cannot replace the original clothes. Tracking downloads browser components from jsDelivr and Google. For local tracking assets run node vendor.mjs before launching. AI mode on localhost does not require AR tracking.
 
+## Camera and bomber
+
+Live Fabric uses the same captured frame for recognition and display. The torso axis follows multiple scanlines and a moving average reduces light flicker. Choose Bomber for the built-in leather jacket. This uses an AI-generated garment photograph, a pose-driven body and sleeve projection and segmentation for visibility. It is an approximation for front-facing views, not a measurement or a generative wardrobe change. Crossed wrists, fast motion and loose originals may produce artifacts. Uploaded garments still use the fabric sample mode. Run node camera-test.mjs for simulated arm movement, face protection and tracking loss.
+
 ## Verification
 
 Run `python gateway_test.py` with Python and websockets 16 installed. It starts a temporary loopback worker, tests model readiness, rejects unrelated browser origins, and exercises bidirectional binary and control frames. It does not test inference. For UI tests, run node build.mjs, start node server.mjs in a second terminal, and run python tests.py with Python Playwright and Chromium installed. CHROME can specify the browser executable. These tests use synthetic camera and GPU data.
