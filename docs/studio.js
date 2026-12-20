@@ -556,15 +556,18 @@ function report(message=''){
  $('feedback').textContent=message
 }
 function select(img,button){
- const restart=!!ai
- stopAI();shirt=img;selected=button
+ const swap=ai?.swap
+ if(swap&&ai.pending)return report('Wait for the current outfit to load before switching.')
+ const restart=!!ai&&!swap
+ if(!swap)stopAI()
+ shirt=img;selected=button
  $('chosen').hidden=!!button
  $('uploadTitle').textContent=button?'Drop your shirt here':'Your top'
  $('fileHelp').textContent=button?'or choose a JPG, PNG or WebP':'Drop or choose another image'
  for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button))
  lastFabric=poseTime=-Infinity;frameTime=0
  compare(false)
- if(restart)connectAI()
+ if(swap){report();swap()}else if(restart)connectAI()
 }
 async function takeFile(file,person=false){
  if(!file||!loaded)return
@@ -634,6 +637,8 @@ function outfitPrompt(){
  const garment=looks[selected?.textContent]||'the garment in the attached reference image'
  return 'Replace only the person’s top with '+garment+'. Use the reference image for the garment only. Preserve its exact color, print placement, neckline, sleeve length, seams and closures. Remove all visible traces of the original top. Keep the face, hair, hands, body proportions, motion and background unchanged. Make the fabric follow the shoulders and arms with natural folds, lighting and shadows.'
 }
+// The private Space serves the entire LOOM build and the model on one origin.
+const trial=globalThis.catalog?.zeroTrial===true&&location.hostname.endsWith('.hf.space')
 const localStudio=['127.0.0.1','localhost'].includes(location.hostname)
 let online=false,checking=false,connection=null,revision=0
 function resetPair(){
@@ -650,6 +655,19 @@ async function checkGPU(manual=false){
  $('gpu').hidden=false;$('pair').hidden=localStudio
  if(localStudio)$('gpu').open=true
  resetPair()
+ if(trial){
+  $('gpu').open=true;$('pair').hidden=true
+  $('probe').textContent='Check model'
+  $('gpuStatus').textContent='Checking the model…'
+  try{
+   const response=await fetch('/health',{cache:'no-store',signal:AbortSignal.timeout(8000)})
+   if(!response.ok||!(await response.json()).ok)throw Error()
+   online=true;connection={origin:location.origin,key:''}
+   $('ai').disabled=false
+   $('gpuStatus').textContent='Model loaded · Start to request a short ZeroGPU session. Queue and quota apply.'
+  }catch{$('gpuStatus').textContent='Model unavailable. Check your Space build logs.'}
+  return
+ }
  if(!localStudio&&!manual)return
  const version=revision,state=$('gpuStatus')
  let origin=location.origin,key=''
@@ -693,47 +711,68 @@ function stopAI(reason){
 $('ai').onclick=async()=>{
  if(ai){switchTo('demo',model);return}
  if(!online||!connection||!shirt||$('live').disabled)return
- if(!confirm('Send video and garment images to your LOOM server at '+connection.origin+'? Switching tops sends the new selection. Stop AI ends the camera.'))return
+ if(trial&&!confirm('Use your Hugging Face ZeroGPU quota and send video and selected clothes to this Space? Continue only on your Free account.'))return
+ if(!trial&&!confirm('Send video and garment images to your LOOM server at '+connection.origin+'? Switching tops sends the new selection. Stop AI ends the camera.'))return
  $('ai').disabled=true
  lockPair(true)
- try{if(await startCamera(true))connectAI()}finally{if(!ai)lockPair(false);$('ai').disabled=!online}
+ try{if(await startCamera(true)){
+  let ticket=''
+  if(trial){
+   const id=crypto.randomUUID()
+   const r=await fetch('/mint/'+id,{cache:'no-store',signal:AbortSignal.timeout(8000)})
+   if(!r.ok||!(await r.json()).stashed)throw Error('No quota ticket')
+   ticket='?mint='+id
+  }
+  if(mode==='live')connectAI(ticket)
+ }}catch{switchTo('demo',model);report('Could not start the GPU session. Check access and try again.')}finally{if(!ai)lockPair(false);$('ai').disabled=!online}
 }
-function connectAI(){
+function connectAI(ticket=''){
  compare(false);$('note').hidden=false;$('save').disabled=true
  const {origin,key}=connection
- const url=origin.replace(/^http/,'ws')+'/ws'
+ const url=origin.replace(/^http/,'ws')+'/ws'+ticket
  const ws=key?new WebSocket(url,['loom-v1','auth-'+key]):new WebSocket(url)
  lockPair(true);$('clothOptions').hidden=true
- const sessionID=crypto.randomUUID()
+ let sessionID=crypto.randomUUID()
  const send=msg=>ws.send(JSON.stringify({session_id:sessionID,...msg}))
- const job=ai={ws,send};$('guide').hidden=true;let seq=0,recv=0,busy=false,decoding=false
+ const job=ai={ws,send,pending:true,epoch:0};$('guide').hidden=true;let seq=0,recv=0,busy=false,decoding=false
  $('privacy').textContent='AI • connecting';$('ai').textContent='Stop AI & camera';note('Connecting to server…')
  const guard=()=>{clearTimeout(job.timeout);job.timeout=setTimeout(()=>{if(ai===job)stopAI('Server timed out.')},60000)}
+ function begin(){
+  job.epoch++;job.pending=true;job.accepted=false;guard()
+  clearInterval(job.timer);clearInterval(job.ping);job.timer=null
+  job.frame?.close();job.frame=null;recv=seq=0;sessionID=crypto.randomUUID()
+  $('save').disabled=true;note('Preparing your selected garment…');if(job.epoch>1)render()
+  const refImage=garmentReference()
+  send({type:'start',prompt:outfitPrompt(),width:840,height:480,fps:24,num_inference_steps:2,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:600,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:refImage})
+ }
+ if(trial)job.swap=begin
  guard()
  ws.onclose=()=>{if(ai===job)stopAI('Server disconnected. Check the GPU service.')}
  ws.onmessage=async e=>{
  if(ai!==job)return
  try{
  if(typeof e.data!=='string'){
+  if(job.pending&&job.epoch>1)return
   if(!job.accepted)return stopAI('No confirmed garment reference. Stream stopped.')
   recv++;send({type:'ack',recv});guard()
   if(decoding)return
   decoding=true
+  const epoch=job.epoch
   const f=await createImageBitmap(e.data)
   decoding=false
-  if(job!==ai)return f.close()
-  job.frame?.close();job.frame=f;$('save').disabled=false;$('privacy').textContent='AI • live';render();note('AI video active. Select another top to change outfits.');return
+  if(job!==ai||epoch!==job.epoch)return f.close()
+  job.frame?.close();job.frame=f;$('save').disabled=false;$('privacy').textContent='AI • live';render();note('AI video active. Select another top to change outfits.'+(job.lease??''));return
  }
  const msg=JSON.parse(e.data)
  if(msg.type==='queue_position'){guard();note('Waiting for GPU · '+(msg.ahead??'?')+' ahead')}
  if(msg.type==='session_reset'){guard();note('Refreshing video context · Keeping the same garment.');return}
- if(msg.type==='session_granted'){
-  const refImage=garmentReference()
-  send({type:'start',prompt:outfitPrompt(),width:840,height:480,fps:24,num_inference_steps:2,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:600,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:refImage})
- }
+ if(msg.type==='gpu_wait'){guard();note('Waiting for a shared GPU…')}
+ if(msg.type==='gpu_ready'){guard();note('GPU allocated. Preparing your outfit…')}
+ if(msg.type==='lease_left')job.lease=' · '+msg.left_s+'s left'
+ if(msg.type==='session_granted')begin()
  if(msg.type==='started'&&!job.timer){
   if(msg.ref_image!==true||msg.input_codec!=='mjpeg'||msg.output_codec!=='mjpeg')return stopAI('The worker did not confirm the garment and JPEG stream. Check your JoyAI version.')
-  job.accepted=true;guard()
+  job.accepted=true;job.pending=false;guard()
   const c=sheet(msg.width||840,msg.height||480),g=c.getContext('2d')
   note('Processing camera frames…')
   job.ping=setInterval(()=>send({type:'ping',t:Date.now(),recv,rtt:0}),2500)
@@ -741,7 +780,8 @@ function connectAI(){
    if(busy||ws.readyState!==1||ws.bufferedAmount>350000||cam.readyState<2)return
    const s=Math.min(c.width/cam.videoWidth,c.height/cam.videoHeight),w=cam.videoWidth*s,h=cam.videoHeight*s
    g.fillStyle='#111';g.fillRect(0,0,c.width,c.height);g.save();g.translate(c.width,0);g.scale(-1,1);g.drawImage(cam,(c.width-w)/2,(c.height-h)/2,w,h);g.restore()
-   busy=true;c.toBlob(blob=>{busy=false;if(blob&&ai===job&&ws.readyState===1){send({type:'frame_meta',seq:++seq,t_capture_ms:Date.now()});ws.send(blob)}},'image/jpeg',.85)
+   const epoch=job.epoch
+   busy=true;c.toBlob(blob=>{busy=false;if(blob&&ai===job&&epoch===job.epoch&&ws.readyState===1){send({type:'frame_meta',seq:++seq,t_capture_ms:Date.now()});ws.send(blob)}},'image/jpeg',.85)
   },1000/24)
  }
  if(['error','session_timeout'].includes(msg.type))stopAI(msg.message||'Server session ended.')
