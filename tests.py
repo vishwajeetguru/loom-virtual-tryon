@@ -30,7 +30,7 @@ with sync_playwright() as p:
     m=json.loads(msg);messages.append(m['type'])
     if m['type']=='start':
      assert m['ref_image'].startswith('data:image/jpeg')
-     ws.send('{"type":"started"}')
+     ws.send('{"type":"started","ref_image":true,"input_codec":"mjpeg","output_codec":"mjpeg"}')
    else:ws.send(Path('docs/model.jpg').read_bytes())
   ws.on_message(receive);ws.send('{"type":"session_granted"}')
  t.route_web_socket('**/ws',fake)

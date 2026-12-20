@@ -1,3 +1,4 @@
+import {timingSafeEqual} from 'node:crypto'
 import http from 'node:http'
 import fs from 'node:fs'
 const read=name=>fs.readFileSync(new URL('./docs/'+name,import.meta.url))
@@ -5,6 +6,18 @@ const port=Number(process.env.PORT||3000)
 const types={html:'text/html; charset=utf-8',mjs:'text/javascript',js:'text/javascript',json:'application/json',png:'image/png',jpg:'image/jpeg',webp:'image/webp',wasm:'application/wasm',task:'application/octet-stream'}
 const local=new Set(['127.0.0.1','localhost'].map(host=>host+':'+port))
 const worker='http://127.0.0.1:'+Number(process.env.LOOM_WORKER_PORT||8080)
+// Optional TLS reverse proxy. The public studio is never given a built-in key.
+const publicHost=process.env.LOOM_PUBLIC_HOST
+const studio=process.env.LOOM_STUDIO_ORIGIN||'https://vishwajeetguru.github.io'
+const key=process.env.LOOM_PAIR_KEY||''
+delete process.env.LOOM_PAIR_KEY
+if(publicHost&&(!/^[a-z0-9.-]+(:[0-9]+)?$/.test(publicHost)||!/^https:\/\/[a-z0-9.-]+(:[0-9]+)?$/.test(studio)||!/^[a-f0-9]{64}$/.test(key)))throw Error('Set LOOM_PUBLIC_HOST, HTTPS studio origin and 64 hex digit LOOM_PAIR_KEY')
+function remote(req){
+ return !!publicHost&&req.headers.host===publicHost&&req.headers.origin===studio&&req.headers['x-forwarded-proto']==='https'
+}
+function matches(value){
+ return !!publicHost&&/^[a-f0-9]{64}$/.test(value||'')&&timingSafeEqual(Buffer.from(value),Buffer.from(key))
+}
 async function probe(){
  if(process.env.LOOM_GPU!=='1')return 'disabled'
  try{
@@ -18,9 +31,17 @@ const app=http.createServer(async(req,res)=>{
  const path=new URL('http://localhost'+req.url).pathname
  const file=path==='/'?'index.html':path==='/api/v1/products'?'catalog.json':path.slice(1)
  res.setHeader('X-Content-Type-Options','nosniff')
+ if(path==='/api/v1/health'&&remote(req)){
+  res.setHeader('Access-Control-Allow-Origin',studio)
+  res.setHeader('Vary','Origin')
+  res.setHeader('Access-Control-Allow-Headers','Authorization')
+  res.setHeader('Access-Control-Allow-Methods','GET, OPTIONS')
+  if(req.method==='OPTIONS')return res.writeHead(204).end()
+  if(!matches(/^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization||'')?.[1]))return res.writeHead(401).end()
+ }else if(path==='/api/v1/health'&&!local.has(req.headers.host))return res.writeHead(403).end()
  if(!['HEAD','GET'].includes(req.method))return res.writeHead(405).end()
  if(path==='/api/v1/health'){
-  if(!local.has(req.headers.host))return res.writeHead(403).end()
+
   return res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify({ok:true,engine:'loom',gpu:await probe()}))
  }
  res.setHeader('Access-Control-Allow-Origin','*')
@@ -32,7 +53,9 @@ const app=http.createServer(async(req,res)=>{
 app.on('upgrade',async(req,socket,head)=>{
  socket.on('error',()=>socket.destroy())
  const reject=code=>socket.end('HTTP/1.1 '+code+'\r\nConnection: close\r\n\r\n')
- if(req.url!=='/ws'||!local.has(req.headers.host)||req.headers.origin!=='http://'+req.headers.host||
+ const here=local.has(req.headers.host)&&req.headers.origin==='http://'+req.headers.host
+ const paired=remote(req)&&matches(/^loom-v1, *auth-([a-f0-9]{64})$/.exec(req.headers['sec-websocket-protocol']||'')?.[1])
+ if(req.url!=='/ws'||(!here&&!paired)||
  req.headers.upgrade?.toLowerCase()!=='websocket'||!req.headers['sec-websocket-key'])return reject('403 Forbidden')
  if(await probe()!=='ready')return reject('503 Unavailable')
  if(socket.destroyed)return
@@ -47,7 +70,7 @@ app.on('upgrade',async(req,socket,head)=>{
   remote.on('close',()=>socket.destroy())
   socket.on('close',()=>remote.destroy())
   if(socket.destroyed)return remote.destroy()
-  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+res.headers['sec-websocket-accept']+'\r\n\r\n')
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+res.headers['sec-websocket-accept']+'\r\n'+(paired?'Sec-WebSocket-Protocol: loom-v1\r\n':'')+'\r\n')
   if(early.length)socket.write(early)
   if(head.length)remote.write(head)
   socket.pipe(remote).pipe(socket)

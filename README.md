@@ -4,7 +4,7 @@
 
 Drop, paste or choose a front-facing photograph of one shirt. Use a transparent PNG or a plain background contrasting with the garment. The first valid upload from the model view requests camera access. In My photo, the new garment is applied to the selected photo. Live camera users can change garments without restarting the camera. Use Show original to compare.
 
-The browser downloads MediaPipe models, estimates garment bounds, and tracks shoulders, arms, lighting and the visible shirt. A segmented texture transfer preserves the worn shirt’s shape. For detected long sleeves with clear side gaps, LOOM uses a sleeve projection. Crossed arms, loose clothing, white-on-white garments and large differences in shape can produce errors. This is a visual approximation. The public page does not upload camera frames or require an API key. Generative video requires the optional separate worker below.
+The browser downloads MediaPipe models, estimates garment bounds, and tracks shoulders, arms, lighting and the visible shirt. A segmented texture transfer preserves the worn shirt’s shape. For detected long sleeves with clear side gaps, LOOM uses a sleeve projection. Crossed arms, loose clothing, white-on-white garments and large differences in shape can produce errors. This is a visual approximation. The default preview uses no server inference. Starting JoyAI explicitly sends the camera and selected garment to your paired server. Generative video requires the optional separate worker below.
 
 ## Run your own GPU
 
@@ -29,6 +29,39 @@ On subsequent launches only run the last command. LOOM_HOME defaults to ~/.local
 5. Stop the worker and gateway with Ctrl+C. Use git pull --ff-only to receive further code updates.
 
 The AR camera estimates movement with MediaPipe, a mesh and arm landmarks. It cannot replace the original clothes. Tracking downloads browser components from jsDelivr and Google. For local tracking assets run node vendor.mjs before launching. AI mode on localhost does not require AR tracking.
+
+### Connect the GitHub Pages studio to a private GPU
+
+For one owner testing from the Pages URL, run the updated gateway on your GPU machine after setup. The default SSH method above still works without a domain. For direct pairing you need a domain pointing at the GPU machine and a TLS reverse proxy. Set the following in the launch shell, substituting your own host.
+
+```bash
+export LOOM_PUBLIC_HOST=gpu.example.com
+export LOOM_STUDIO_ORIGIN=https://vishwajeetguru.github.io
+export LOOM_PAIR_KEY="$(openssl rand -hex 32)"
+printf 'Private key for this launch: %s\n' "$LOOM_PAIR_KEY"
+bash loom.sh run
+```
+
+Example Caddyfile for the same host, using the default gateway port. Only expose the proxy on HTTPS. Keep ports 3000 and 8080 on loopback. Do not log Authorization or Sec-WebSocket-Protocol headers.
+
+```caddyfile
+gpu.example.com {
+    @loom path /api/v1/health /ws
+    handle @loom {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up Host gpu.example.com
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle {
+        respond 404
+    }
+}
+```
+
+Open **JoyAI · Live outfit change** on [LOOM](https://vishwajeetguru.github.io/loom-virtual-tryon/?v=90). Enter the HTTPS server origin and private key. Check GPU, select the garment, then start AI and approve camera transmission. Only pair with your own server. Never commit or share the key. The web app holds it in the page for the session. Reload to clear it and restart with a fresh key to revoke access. This is a private operator workflow. For a public store use authenticated customer sessions and limits on a separate backend. Do not distribute the operator key to shoppers.
+
+The client passes the selected garment image as ref_image, requires a positive reference acknowledgement before starting camera uploads and keeps streaming across JoyAI KV resets. The model can change colors, prints, logos or details. Verify real garments on your GPU before using product previews commercially. Run node joy-test.mjs and python gateway_test.py for simulated protocol tests. They do not perform model inference.
 
 ## Camera and bomber
 

@@ -529,7 +529,7 @@ function switchTo(id,img,forAI=false){
  mode=id;source=img;invalidateFabric();previous=-1;compare(false)
  for(const key of ['demo','photo','live'])$(key).classList.toggle('active',key===mode)
  $('live').textContent=id==='live'?'Stop camera':'Live camera'
- if(!calibrated()){prepareFabric();prepareCoat()}
+ if(!calibrated()&&!forAI){prepareFabric();prepareCoat()}
  if(id==='live')request=requestAnimationFrame(loop)
 }
 $('demo').onclick=()=>switchTo('demo',model)
@@ -632,51 +632,80 @@ function garmentReference(){
 function outfitPrompt(){
  const looks={'Bomber':'a brown leather bomber jacket with long sleeves and brass zipper','Forest polo':'a dark forest-green, short-sleeved knit polo with an open collar','Coast shirt':'a cream and powder-blue vertically striped short-sleeve button-up shirt with a camp collar','Clay tee':'a washed terracotta short-sleeved cotton crew-neck T-shirt'}
  const garment=looks[selected?.textContent]||'the garment in the attached reference image'
- return 'Replace only the person’s top with '+garment+'. Match the reference garment when supplied. Keep the face, hair, hands, body proportions, motion and background unchanged. Make the fabric follow the shoulders and arms with natural folds, lighting and shadows.'
+ return 'Replace only the person’s top with '+garment+'. Use the reference image for the garment only. Preserve its exact color, print placement, neckline, sleeve length, seams and closures. Remove all visible traces of the original top. Keep the face, hair, hands, body proportions, motion and background unchanged. Make the fabric follow the shoulders and arms with natural folds, lighting and shadows.'
 }
-let online=false,checking=false
-async function checkGPU(){
- if(checking||ai)return
- $('gpu').hidden=false;checking=true;online=false
- const state=$('gpuStatus')
+const localStudio=['127.0.0.1','localhost'].includes(location.hostname)
+let online=false,checking=false,connection=null,revision=0
+function resetPair(){
+ revision++;online=false;connection=null
  $('ai').disabled=true
- try{
-  if(!['127.0.0.1','localhost'].includes(location.hostname)){$('gpu').hidden=true;
-   state.textContent='AI offline · Open your own running LOOM server to change outfits. This page has AR only.'
-   $('probe').hidden=true
-   return
-  }
-  state.textContent='Checking your GPU…'
-  const r=await fetch('/api/v1/health',{cache:'no-store',signal:AbortSignal.timeout(4500)})
-  const info=await r.json()
-  online=r.ok&&info.engine==='loom'&&info.gpu==='ready'
-  state.textContent=online?'GPU ready · Your camera and garment will go to this LOOM server.':({disabled:'GPU mode off · Start with bash loom.sh run.',loading:'Model loading · Check again shortly.',error:'Model failed to load. Check the GPU console.'}[info.gpu]||'GPU offline or warming up. Check again shortly.')
- }catch{state.textContent='Could not reach your LOOM server.'}
- finally{checking=false;$('ai').disabled=!online}
+ $('gpuStatus').textContent='Not connected · Camera preview only'
 }
-$('probe').onclick=checkGPU
+for(const id of ['endpoint','pairKey'])$(id).oninput=resetPair
+function lockPair(active){
+ for(const id of ['endpoint','pairKey','probe'])$(id).disabled=active
+}
+async function checkGPU(manual=false){
+ if(checking||ai)return
+ $('gpu').hidden=false;$('pair').hidden=localStudio
+ if(localStudio)$('gpu').open=true
+ resetPair()
+ if(!localStudio&&!manual)return
+ const version=revision,state=$('gpuStatus')
+ let origin=location.origin,key=''
+ if(!localStudio){
+  try{
+   const u=new URL($('endpoint').value.trim())
+   if(u.protocol!=='https:'||u.pathname!=='/'||u.username||u.password||u.search||u.hash)throw Error()
+   origin=u.origin
+  }catch{state.textContent='Enter the HTTPS origin of your own LOOM server.';return}
+  key=$('pairKey').value.trim()
+  if(!/^[a-f0-9]{64}$/.test(key)){state.textContent='Enter your server’s 64-character pairing key.';return}
+  if(!confirm('Send your pairing key to '+origin+' to check GPU readiness? Only continue if you control this server.'))return
+ }
+ checking=true;lockPair(true)
+ try{
+  state.textContent='Checking your GPU…'
+  const r=await fetch(origin+'/api/v1/health',{cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:key?{Authorization:'Bearer '+key}:{},signal:AbortSignal.timeout(7000)})
+  if(version!==revision)return
+  if(r.status===401){state.textContent='Pairing key rejected.';return}
+  const info=await r.json()
+  if(version!==revision)return
+  online=r.ok&&info.engine==='loom'&&info.gpu==='ready'
+  if(online)connection={origin,key}
+  state.textContent=online?'GPU ready · '+origin:({disabled:'GPU mode off · Start with bash loom.sh run.',loading:'Model loading · Check again shortly.',error:'Model failed to load. Check the GPU console.'}[info.gpu]||'GPU offline or warming up. Check again shortly.')
+ }catch{state.textContent='Could not reach your LOOM server. Check the address, TLS and allowed origin.'}
+ finally{checking=false;lockPair(false);$('ai').disabled=!online}
+}
+$('probe').onclick=()=>checkGPU(true)
 init().catch(()=>report('Could not load the catalog. Check product files and restart the server.'))
 
 // The operator must explicitly enable a same-origin WebSocket reverse proxy.
 function stopAI(reason){
  if(!ai)return
- const job=ai;ai=null;clearInterval(job.timer);clearTimeout(job.timeout);clearInterval(job.ping)
+ const job=ai;ai=null;lockPair(false);$('clothOptions').hidden=false;clearInterval(job.timer);clearTimeout(job.timeout);clearInterval(job.ping)
  if(job.ws.readyState===1)job.send({type:'stop'})
  job.ws.close();job.frame?.close()
  $('privacy').textContent='On-device preview';$('ai').textContent='Start AI outfit change';$('note').hidden=true;$('save').disabled=false
- note(reason||'AI stopped.');render();if(reason&&mode==='live'){switchTo('demo',model);note(reason);checkGPU()}
+ note(reason||'AI stopped.');render()
+ if(reason){if(mode==='live')switchTo('demo',model);$('note').hidden=false;note(reason);resetPair()}
 }
 $('ai').onclick=async()=>{
  if(ai){switchTo('demo',model);return}
- if(!online||!shirt||$('live').disabled)return
- if(!confirm('Send video and garment images to your LOOM server at '+location.host+'? Switching tops sends the new selection. Stop AI ends the camera.'))return
+ if(!online||!connection||!shirt||$('live').disabled)return
+ if(!confirm('Send video and garment images to your LOOM server at '+connection.origin+'? Switching tops sends the new selection. Stop AI ends the camera.'))return
  $('ai').disabled=true
- try{if(await startCamera(true))connectAI()}finally{$('ai').disabled=false}
+ lockPair(true)
+ try{if(await startCamera(true))connectAI()}finally{if(!ai)lockPair(false);$('ai').disabled=!online}
 }
 function connectAI(){
  compare(false);$('note').hidden=false;$('save').disabled=true
- const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
- const send=msg=>ws.send(JSON.stringify({session_id:'1',...msg}))
+ const {origin,key}=connection
+ const url=origin.replace(/^http/,'ws')+'/ws'
+ const ws=key?new WebSocket(url,['loom-v1','auth-'+key]):new WebSocket(url)
+ lockPair(true);$('clothOptions').hidden=true
+ const sessionID=crypto.randomUUID()
+ const send=msg=>ws.send(JSON.stringify({session_id:sessionID,...msg}))
  const job=ai={ws,send};$('guide').hidden=true;let seq=0,recv=0,busy=false,decoding=false
  $('privacy').textContent='AI • connecting';$('ai').textContent='Stop AI & camera';note('Connecting to server…')
  const guard=()=>{clearTimeout(job.timeout);job.timeout=setTimeout(()=>{if(ai===job)stopAI('Server timed out.')},60000)}
@@ -686,6 +715,7 @@ function connectAI(){
  if(ai!==job)return
  try{
  if(typeof e.data!=='string'){
+  if(!job.accepted)return stopAI('No confirmed garment reference. Stream stopped.')
   recv++;send({type:'ack',recv});guard()
   if(decoding)return
   decoding=true
@@ -695,12 +725,15 @@ function connectAI(){
   job.frame?.close();job.frame=f;$('save').disabled=false;$('privacy').textContent='AI • live';render();note('AI video active. Select another top to change outfits.');return
  }
  const msg=JSON.parse(e.data)
- if(msg.type==='queue_position')note('Waiting for a GPU session…')
+ if(msg.type==='queue_position'){guard();note('Waiting for GPU · '+(msg.ahead??'?')+' ahead')}
+ if(msg.type==='session_reset'){guard();note('Refreshing video context · Keeping the same garment.');return}
  if(msg.type==='session_granted'){
   const refImage=garmentReference()
   send({type:'start',prompt:outfitPrompt(),width:840,height:480,fps:24,num_inference_steps:2,seed:42,use_pe:false,detection_mode:'off',kv_reset_frames:600,input_codec:'mjpeg',output_codec:'mjpeg',output_quality:85,ref_image:refImage})
  }
  if(msg.type==='started'&&!job.timer){
+  if(msg.ref_image!==true||msg.input_codec!=='mjpeg'||msg.output_codec!=='mjpeg')return stopAI('The worker did not confirm the garment and JPEG stream. Check your JoyAI version.')
+  job.accepted=true;guard()
   const c=sheet(msg.width||840,msg.height||480),g=c.getContext('2d')
   note('Processing camera frames…')
   job.ping=setInterval(()=>send({type:'ping',t:Date.now(),recv,rtt:0}),2500)
@@ -711,7 +744,7 @@ function connectAI(){
    busy=true;c.toBlob(blob=>{busy=false;if(blob&&ai===job&&ws.readyState===1){send({type:'frame_meta',seq:++seq,t_capture_ms:Date.now()});ws.send(blob)}},'image/jpeg',.85)
   },1000/24)
  }
- if(['error','session_timeout','session_reset'].includes(msg.type))stopAI(msg.message||'Server session ended.')
+ if(['error','session_timeout'].includes(msg.type))stopAI(msg.message||'Server session ended.')
  }catch{if(ai===job)stopAI('Unexpected server response. Check JoyAI version.')}
  }
 }
