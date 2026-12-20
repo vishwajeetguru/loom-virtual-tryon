@@ -9,12 +9,13 @@ section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;
 #ai{width:100%;background:#233c2b;color:white;margin:5px 0 10px}
 #probe{padding:6px 12px}#ai:disabled{cursor:default}
 [hidden]{display:none!important}#dye{width:48px;height:34px;border:0;padding:0;cursor:pointer}#limit{grid-template-columns:72px 1fr}#fabricState{color:#2c5039;font-size:13px;margin:8px 0}#modes button{padding:9px 16px}#clothOptions{border-top:1px solid #d9d9ce;padding-top:12px}#modes{margin:5px 0}#view{touch-action:pan-y}body:has(#meshMode.active) #view{touch-action:none}
+.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.grid button{font-size:11px}.grid img{mix-blend-mode:multiply}#view{max-height:72svh}#fabricState{line-height:1.4} @media(max-width:500px){.grid{gap:5px}.grid button{padding:5px 2px 8px;font-size:10px}}
 </style>
 <header><strong id="brand">loom.</strong><small id="privacy">Private · On device</small></header>
 <main><section>
 <nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">Live camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas><div id="guide" hidden></div>
 <div class="tool"><button id="compare">Show original</button><button id="save">Save look ↓</button></div></section>
-<aside><b>LOOM 05 &nbsp; / &nbsp; Live fabric</b><h1>Fitting room</h1><p>Try a fabric on the shirt you’re wearing. The cut and sleeve length stay the same.</p>
+<aside><b>LOOM 06 &nbsp; / &nbsp; Live fabric</b><h1>Fitting room</h1><p>Choose a fabric or try the leather bomber. Keep your upper body in view.</p>
 <div id="modes"><button id="fabricMode" class="active">Live fabric</button> <button id="meshMode">AR overlay</button></div>
 <div class="grid" id="items"></div>
 <button id="upload">＋ &nbsp; Add your own top</button>
@@ -35,4 +36,4 @@ section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;
 </aside></main>
 <input type=file hidden id="person" accept="image/png,image/jpeg,image/webp"><input type=file hidden id="topfile" accept="image/png,image/jpeg,image/webp">
 <video hidden muted playsinline id="cam"></video>
-<script src="studio.js?v=52"></script></html>
+<script src="studio.js?v=60"></script></html>

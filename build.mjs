@@ -5,4 +5,4 @@ const cfg=JSON.parse(file('catalog.json'))
 cfg.model=data('model.jpg')
 cfg.joy=false; cfg.localPose=false
 for(const product of cfg.products)product.image=data(product.image)
-fs.writeFileSync('../Loom-TryOn.html',file('index.html').toString().replace('<script src="studio.js?v=52"></script>',()=>'<script>window.catalog='+JSON.stringify(cfg).replaceAll('<','\\u003c')+';\n'+file('studio.js')+'</script>'))
+fs.writeFileSync('../Loom-TryOn.html',file('index.html').toString().replace('<script src="studio.js?v=60"></script>',()=>'<script>window.catalog='+JSON.stringify(cfg).replaceAll('<','\\u003c')+';\n'+file('studio.js')+'</script>'))

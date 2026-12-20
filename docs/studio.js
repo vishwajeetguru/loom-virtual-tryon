@@ -50,7 +50,7 @@ function texture(){
  const image=g.getImageData(0,0,600,600).data
  const id=selected?.textContent
  // Remove the product photograph's inside back collar, retaining the front placket.
- if(id){
+ if(id&&!isCoat()){
   const depth=id==='Clay tee'?.107:id==='Coast shirt'?.186:.167
   const radius=id==='Clay tee'?.098:.085
   for(let y=0;y<depth*600;y++)for(let x=220;x<380;x++){
@@ -137,10 +137,12 @@ function drawFit(g,boxRect){
 let fabric=true,segmenter,loadingFabric=false,flatColor='',lastFabric=-Infinity,cacheKey=null,previousBounds,frameTime=0
 const segmentInput=sheet(1,1),segCtx=segmentInput.getContext('2d',{willReadFrequently:true})
 const fabricLayer=sheet(1,1),layerCtx=fabricLayer.getContext('2d')
+let previousLight=null,previousCap=null,stableBody=null
+const synced=sheet(1,1),snapCtx=synced.getContext("2d")
 let maskData,maskWidth,maskHeight,activeMask=false
 const sayFabric=t=>{if($('fabricState').textContent!==t)$('fabricState').textContent=t}
 function invalidateFabric(){
- cacheKey=null;previousBounds=null;activeMask=false;lastFabric=-Infinity;frameTime=0
+ cacheKey=null;coatPose=null;poseTime=-Infinity;previousLight=previousCap=stableBody=null;previousBounds=null;activeMask=false;lastFabric=-Infinity;frameTime=0
 }
 async function prepareFabric(){
  if(segmenter||loadingFabric)return
@@ -176,9 +178,13 @@ function captureMask(w,h){
  const size=Math.min(1,(mode==='live'?384:640)/Math.max(w,h))
  const sw=Math.max(1,Math.round(w*size)),sh=Math.max(1,Math.round(h*size))
  if(segmentInput.width!==sw||segmentInput.height!==sh){segmentInput.width=sw;segmentInput.height=sh}
+ if(mode==='live'){
+  if(synced.width!==w||synced.height!==h){synced.width=w;synced.height=h}
+  snapCtx.drawImage(source,0,0,w,h)
+ }
  segCtx.save()
  if(mode==='live'){segCtx.translate(sw,0);segCtx.scale(-1,1)}
- segCtx.drawImage(source,0,0,sw,sh);segCtx.restore()
+ segCtx.drawImage(mode==="live"?synced:source,0,0,sw,sh);segCtx.restore()
  segmenter.segment(segmentInput,result=>{
   const m=result.categoryMask
   maskWidth=m.width;maskHeight=m.height;maskData=m.getAsUint8Array().slice()
@@ -210,6 +216,135 @@ function hemEdge(p,W,H,data,cap){
  return best
 }
 
+function bodyAxis(p,W,H,t,b,left,right){
+ const mid=(left+right)/2,span=right-left,centers=[],widths=[],high=[],low=[]
+ for(let j=0;j<23;j++){
+  const y=Math.floor(t+(b-t)*(.22+j*.026))
+  let lo=W,hi=0
+  for(let x=0;x<W;x++)if(p[y*W+x]===4){lo=Math.min(lo,x);hi=x}
+  if(hi-lo<span*.38||Math.abs((lo+hi)/2-mid)>span*.22)continue
+  centers.push((lo+hi)/2);widths.push(hi-lo);(j<11?high:low).push((lo+hi)/2)
+ }
+ const median=(nums,fallback)=>nums.length?nums.sort((a,b)=>a-b)[nums.length>>1]:fallback
+ const cx=median(centers,mid)
+ const estimate=[cx,clamp(median(widths,span)*1.13,span*.74,span*1.09),clamp((median(low,cx)-median(high,cx))*2,-span*.35,span*.35)]
+ if(mode==='live'&&stableBody)estimate.forEach((v,i)=>{
+  const old=stableBody[i],a=clamp(Math.abs(v-old)*14/W,.22,.95)
+  estimate[i]=old+(v-old)*a
+ })
+ return stableBody=estimate
+}
+function isCoat(){return selected?.dataset.kind==='jacket'}
+let coatPose=null,poseTime=-Infinity,startingPose=false
+async function ensurePose(){
+ if(tracker||startingPose)return
+ startingPose=true
+ try{
+  const root=window.localPose?".":'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
+  const {FilesetResolver,PoseLandmarker}=await import(root+'/vision_bundle.mjs')
+  tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1})
+ }finally{startingPose=false}
+}
+function prepareCoat(){
+ if(!isCoat()||tracker||startingPose)return
+ sayFabric('Loading sleeve tracking…')
+ ensurePose().then(()=>{lastFabric=poseTime=-Infinity;render()}).catch(()=>sayFabric('Sleeve tracking unavailable. Select the jacket again to retry.'))
+}
+function sleeveSegment(p,q,start,end,ra,rb){
+ const dx=q.x-p.x,dy=q.y-p.y,l2=Math.max(1,dx*dx+dy*dy)
+ return {x:p.x,y:p.y,dx,dy,l2,start,end,ra,rb}
+}
+function coatGeometry(W,H,body,top,bottom){
+ if(!tracker)return null
+ if(mode!=='live'||performance.now()-poseTime>65){
+  const points=tracker.detect(segmentInput).landmarks[0]
+  poseTime=performance.now()
+  if(!points||Math.min(points[11].visibility,points[12].visibility)<.53){coatPose=null;return null}
+  coatPose=points.map((p,i)=>{
+   const old=mode==='live'&&coatPose?.[i],x=p.x*W,y=p.y*H
+   const a=old?clamp(Math.hypot(x-old.x,y-old.y)*15/W,.36,.97):1
+   return {...p,x:old?old.x+(x-old.x)*a:x,y:old?old.y+(y-old.y)*a:y}
+  })
+ }
+ if(!coatPose)return null
+ const p=coatPose
+ const left=p[11].x<p[12].x?11:12,right=23-left
+ const l=p[left],r=p[right],span=Math.hypot(r.x-l.x,r.y-l.y)
+ if(span<.13*W||span>.86*W)return null
+ const cx=(l.x+r.x)/2,cy=(l.y+r.y)/2
+ const angle=clamp(Math.atan2(r.y-l.y,r.x-l.x),-.46,.46)
+ const length=clamp(((p[23].y+p[24].y)*.5-cy)*1.2,span*1.32,span*1.77)
+ const arms=[],hands=[]
+ for(const i of [left,right]){
+  const sign=i===left?-1:1
+  const a=p[i],e=p[i+2],wrist=p[i+4]
+  const elbow=e.visibility>.36?e:{x:a.x+sign*span*.12,y:a.y+span*.72}
+  const hand=wrist.visibility>.39?wrist:{x:elbow.x+sign*span*.02,y:elbow.y+span*.65}
+  const shoulder={x:a.x+sign*.026*span,y:a.y-.014*span}
+  arms.push({sign,upper:sleeveSegment(shoulder,elbow,0,.53,span*.17,span*.132),
+   lower:sleeveSegment(elbow,hand,.53,1,span*.132,span*.10)})
+  if(wrist.visibility>.48)hands.push(sleeveSegment(wrist,p[i+8],0,1,span*.075,span*.106))
+ }
+ return {cx,cy,span,length,arms,hands,cos:Math.cos(angle),sin:Math.sin(angle),
+ lean:clamp(((p[23].x+p[24].x)*.5-cx)/span,-.4,.4)}
+}
+function distanceToArm(s,x,y){
+ const dx=x-s.x,dy=y-s.y,t=clamp((dx*s.dx+dy*s.dy)/s.l2)
+ return ((dx-s.dx*t)**2+(dy-s.dy*t)**2)/(s.ra+(s.rb-s.ra)*t)**2
+}
+function jacketPixels(frame,tex,W,H,pixels,shape,mean,solid){
+ const {span,cx,cy,cos,sin,arms,hands,length,lean}=shape
+ const data=frame.data
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const n=y*W+x,k=n*4,kind=pixels[n]
+  const light=data[k]*.27+data[k+1]*.61+data[k+2]*.12
+  data[k+3]=0
+  if(kind===1||kind===3||kind===5||y<cy-.38*span)continue
+  const dx=x-cx,dy=y-cy
+  const v=(dy*cos-dx*sin+.265*span)/length
+  const u=(dx*cos+dy*sin*(1-smooth(v*1.6)))/span-lean*smooth(v)
+  const ax=Math.abs(u)
+  if(ax>2.2||v>1.58)continue
+  const half=.57+.026*Math.cos(v*6)
+  const top=.015+Math.max(0,ax-.19)*.37
+  const collar=ax<.182&&v<.092*(1-(ax/.182)**2)
+  let coverage=smooth((half-ax)*55)*smooth((v-top)*84)*smooth((1-v)*85)
+  if(collar)coverage=0
+  if(kind===0&&v>.22&&ax<.45)coverage=0
+  if(kind===2&&v>.24&&ax<.4)coverage=0
+  let tx=.5+u/half*.285,ty=v*.95
+  let best=1,segment,sign,lower=false
+  for(const arm of arms){
+   for(let j=0;j<2;j++){
+    const s=j?arm.lower:arm.upper
+    if(x<Math.min(s.x,s.x+s.dx)-s.ra||x>Math.max(s.x,s.x+s.dx)+s.ra||
+       y<Math.min(s.y,s.y+s.dy)-s.ra||y>Math.max(s.y,s.y+s.dy)+s.ra)continue
+    const d=distanceToArm(s,x,y)
+    if(d<best){best=d;segment=s;sign=arm.sign;lower=!!j}
+   }
+  }
+  if(segment&&(lower||ax>.43||coverage<.5)){
+   const s=segment,sx=x-s.x,sy=y-s.y
+   const along=(sx*s.dx+sy*s.dy)/s.l2
+   const t=clamp(along),radius=s.ra+(s.rb-s.ra)*t
+   const across=clamp((sx*s.dy-sy*s.dx)/Math.sqrt(s.l2)/radius,-1,1)
+   const f=s.start+t*(s.end-s.start)
+   if(!lower||along<.98){
+    tx=(sign<0?.14:.86)+sign*.075*f+across*.048
+    ty=.20+f*.777
+    coverage=Math.max(coverage,smooth((1-best)*8))
+   }
+  }
+  if(!coverage||tx<0||tx>1||ty<0||ty>1)continue
+  if(kind===2&&hands.some(s=>distanceToArm(s,x,y)<1))continue
+  const off=(Math.round(ty*599)*600+Math.round(tx*599))*4
+  if(tex[off+3]<80||Math.min(tex[off],tex[off+1],tex[off+2])>222)continue
+  const shade=kind===4?clamp(1+.43*(light-mean)/(mean+38),.65,1.35):1
+  for(let c=0;c<3;c++)data[k+c]=tex[off+c]*shade*(solid?.[c]!==undefined?.48+solid[c]/164:1)
+  data[k+3]=255*coverage
+ }
+}
+
 function dyeFabric(w,h){
  const pixels=maskData,W=maskWidth,H=maskHeight
  const rows=new Int32Array(H),cols=new Int32Array(W)
@@ -217,31 +352,50 @@ function dyeFabric(w,h){
  layerCtx.drawImage(segmentInput,0,0,W,H)
  const frame=layerCtx.getImageData(0,0,W,H),data=frame.data
  const limit=Math.floor(H*Number($('hem').value)/100)
- const cap=$('waist').checked?hemEdge(pixels,W,H,data,limit):limit
+ let cap=$('waist').checked?hemEdge(pixels,W,H,data,limit):limit
+ if(mode==='live'&&previousCap&&Math.abs(cap-previousCap)<H*.12)cap=Math.round(previousCap*.68+cap*.32)
+ previousCap=cap
  let count=0
  for(let j=0;j<cap;j++)for(let i=0;i<W;i++)if(pixels[j*W+i]===4){rows[j]++;cols[i]++;count++}
- if(count<W*H*.014){previousBounds=null;activeMask=false;sayFabric('Show the front of your shirt in good light.');return}
+ if(count<W*H*.014){previousBounds=previousLight=stableBody=null;activeMask=false;sayFabric('Show the front of your shirt in good light.');return}
  const edge=(hist,dir)=>{
   let i=dir===1?0:hist.length-1,n=0
   while(i>=0&&i<hist.length){n+=hist[i];if(n>=count*.012)return i;i+=dir}
   return i
  }
  const bounds=[edge(cols,1),edge(cols,-1),edge(rows,1),edge(rows,-1)]
- if(previousBounds&&mode==='live')for(let n=0;n<4;n++)bounds[n]=bounds[n]*.65+previousBounds[n]*.35
+ if(previousBounds&&mode==='live')for(let n=0;n<4;n++){
+  const a=clamp(Math.abs(bounds[n]-previousBounds[n])*18/W,.24,.94)
+  bounds[n]=previousBounds[n]+a*(bounds[n]-previousBounds[n])
+ }
  previousBounds=bounds
  const [left,right,top,bottom]=bounds,bw=Math.max(1,right-left),bh=Math.max(1,bottom-top)
  const tex=texture(),solid=flatColor?flatColor.slice(1).match(/../g).map(c=>parseInt(c,16)):null
  const lum=k=>(data[k]*.27+data[k+1]*.61+data[k+2]*.12)
  let luma=0
  for(let n=0;n<cap*W;n++)if(pixels[n]===4)luma+=lum(n*4)
- const mean=luma/count
+ const mean=mode==='live'&&previousLight?previousLight*.63+.37*luma/count:luma/count
+ previousLight=mean
+ // Estimate the torso axis from many scanlines so a raised sleeve has little leverage.
+ const body=bodyAxis(pixels,W,H,top,bottom,left,right)
+ if(isCoat()){
+  const shape=coatGeometry(W,H,body,top,bottom)
+  if(!shape){activeMask=false;sayFabric(tracker?'Face forward with both shoulders in view.':'Loading sleeve tracking…');return}
+  jacketPixels(frame,tex,W,H,pixels,shape,mean,solid)
+  layerCtx.putImageData(frame,0,0);activeMask=true
+  sayFabric('Jacket preview · Keep your shoulders and wrists in view.')
+  return
+ }
+
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
   const n=y*W+x,k=n*4
   if(y>=cap||pixels[n]!==4){data[k+3]=0;continue}
   const light=lum(k),ratio=(light+24)/(mean+24),fold=clamp((ratio-1)*.75,-.52,.45)
-  const u=clamp((x-left)/bw),v=clamp((y-top)/bh)
-  const tx=Math.round(599*clamp(.22+u*.56+fold*.04,.2,.8))
-  const ty=Math.round(599*clamp(.23+v*.70+fold*.035,.21,.94))
+  const v=clamp((y-top)/bh),axis=body[0]+(v-.5)*body[2]
+  const u=clamp(.5+(x-axis)/body[1])
+
+  const tx=Math.round(599*clamp(.22+u*.56+fold*.023,.2,.8))
+  const ty=Math.round(599*clamp(.23+v*.70+fold*.018,.21,.94))
   let offset=(ty*600+tx)*4
   if(tex[offset+3]<125)offset=(Math.max(175,ty)*600+tx)*4
   const edge=(pixels[n-1]===4)+(pixels[n+1]===4)+(pixels[n+W]===4)+(pixels[n-W]===4)
@@ -249,7 +403,7 @@ function dyeFabric(w,h){
    const color=solid?solid[c]:tex[offset+c]
    data[k+c]=color*(1+fold)+Math.max(0,light-mean)*.09
   }
-  data[k+3]=edge>=4?255:edge*57
+  data[k+3]=edge>=4?255:edge*58
  }
  layerCtx.putImageData(frame,0,0);activeMask=true
  const now=performance.now()
@@ -261,7 +415,7 @@ function dyeFabric(w,h){
 function renderFabric(g,x,y,w,h){
  if(!segmenter)return
  const now=performance.now(),live=mode==='live'
- if(cacheKey!==source||!live||now-lastFabric>=49){
+ if(cacheKey!==source||!live||now-lastFabric>=32){
   try{
    if(cacheKey!==source||live)captureMask(source.videoWidth||source.width,source.videoHeight||source.height)
    dyeFabric(w,h);lastFabric=now
@@ -269,6 +423,10 @@ function renderFabric(g,x,y,w,h){
    console.error('Fabric transfer',error);activeMask=false;segmenter.close();segmenter=null
    sayFabric('Could not process this frame. Retry or use another picture.');$('retry').hidden=false;return
   }
+ }
+ // Present the exact frame that produced the mask, even when inference skips frames.
+ if(live&&cacheKey===source){
+  g.save();g.translate(view.width,0);g.scale(-1,1);g.drawImage(synced,x,y,w,h);g.restore()
  }
  if(activeMask)g.drawImage(fabricLayer,x,y,w,h)
 }
@@ -329,18 +487,14 @@ $('track').onclick=async()=>{
  if(tracking){toggle(false);clearPose();render();note('Tracking off.');return}
  $('track').disabled=true;note('Loading pose model…')
  try{
- if(!tracker){
- const root=window.localPose?".":'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
- const {FilesetResolver,PoseLandmarker}=await import(root+'/vision_bundle.mjs')
- tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1})
- }
+ await ensurePose()
  if(!ai&&!fabric){toggle(true);detect();render()}
  }catch(err){console.error('Pose tracking',err);clearPose();toggle(false);render();note('Tracking unavailable. Check your connection and retry.')}
  finally{$('track').disabled=false}
 }
 function loop(t){
  if(mode!=='live')return
- if(cam.readyState>=2&&previous!==cam.currentTime){
+ if(cam.readyState>=2&&previous!==cam.currentTime&&(!fabric||ai||original||!segmenter||t-lastFabric>=32)){
  previous=cam.currentTime
  if(tracking&&!ai&&t-last>52){last=t;try{detect()}catch{clearPose();toggle(false);note('Tracking paused. Retry body tracking.')}}
  render()
@@ -362,14 +516,20 @@ async function startCamera(forAI=false){
  if(mode==='live')return forAI?true:switchTo('demo',model)
  $('live').disabled=true
  try{
- stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:720},height:{ideal:540}},audio:false})
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:960},frameRate:{ideal:30}},audio:false})
  cam.srcObject=stream;await cam.play();switchTo('live',cam,forAI);return true
- }catch{stream?.getTracks().forEach(t=>t.stop());note('Camera unavailable. Use localhost or HTTPS, allow camera access, or select My photo.')}
+ }catch{stream?.getTracks().forEach(t=>t.stop());sayFabric('Camera unavailable. Allow camera access and retry.');note('Camera unavailable. Allow access or select My photo.')}
  finally{$('live').disabled=false}
 }
 $('live').onclick=()=>startCamera()
 window.addEventListener('pagehide',()=>{stopAI();stream?.getTracks().forEach(t=>t.stop())})
-function select(img,button){const restart=!!ai;stopAI();flatColor='';shirt=img;selected=button;if(!fabric)reset();lastFabric=-Infinity;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false);if(restart)connectAI()}
+function select(img,button){const restart=!!ai;stopAI();flatColor='';shirt=img;selected=button;if(isCoat()){
+  if(!fabric&&!ai)changeFabric(true)
+  prepareCoat()
+ }
+ $('meshMode').disabled=isCoat()
+ $('waist').parentElement.hidden=$('limit').hidden=isCoat()
+ if(!fabric)reset();lastFabric=-Infinity;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false);if(restart)connectAI()}
 for(const [button,input] of [['photo','person'],['upload','topfile']]){
  $(button).onclick=()=>$(input).click()
  $(input).onchange=async e=>{
@@ -380,12 +540,12 @@ for(const [button,input] of [['photo','person'],['upload','topfile']]){
  }
 }
 async function init(){
- const cfg=window.catalog||await (await fetch('catalog.json')).json()
+ const cfg=window.catalog||await (await fetch('catalog.json',{cache:'no-cache'})).json()
  window.localPose=cfg.localPose; $("brand").textContent=cfg.brand
  model=source=await image(cfg.model||'model.jpg?v=52')
  for(const product of cfg.products){
  const button=document.createElement('button'),img=await image(product.image)
- button.append(img,document.createTextNode(product.name));img.alt='';$('items').append(button)
+ button.dataset.kind=product.kind||'top';button.append(img,document.createTextNode(product.name));img.alt='';$('items').append(button)
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
  }
@@ -400,7 +560,7 @@ function garmentReference(){
  return ref.toDataURL('image/jpeg',.96)
 }
 function outfitPrompt(){
- const looks={'Forest polo':'a dark forest-green, short-sleeved knit polo with an open collar','Coast shirt':'a cream and powder-blue vertically striped short-sleeve button-up shirt with a camp collar','Clay tee':'a washed terracotta short-sleeved cotton crew-neck T-shirt'}
+ const looks={'Bomber':'a brown leather bomber jacket with long sleeves and brass zipper','Forest polo':'a dark forest-green, short-sleeved knit polo with an open collar','Coast shirt':'a cream and powder-blue vertically striped short-sleeve button-up shirt with a camp collar','Clay tee':'a washed terracotta short-sleeved cotton crew-neck T-shirt'}
  const garment=looks[selected?.textContent]||'the garment in the attached reference image'
  return 'Replace only the person’s top with '+garment+'. Match the reference garment when supplied. Keep the face, hair, hands, body proportions, motion and background unchanged. Make the fabric follow the shoulders and arms with natural folds, lighting and shadows.'
 }
