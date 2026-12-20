@@ -51,7 +51,7 @@ function texture(){
  const id=selected?.textContent
  // Remove the product photograph's inside back collar, retaining the front placket.
  if(id){
-  const depth=id==='Clay tee'?.107:id==='Coast shirt'?.221:.196
+  const depth=id==='Clay tee'?.107:id==='Coast shirt'?.186:.167
   const radius=id==='Clay tee'?.098:.085
   for(let y=0;y<depth*600;y++)for(let x=220;x<380;x++){
    const t=y/600/depth
@@ -72,9 +72,9 @@ function drawFit(g,boxRect){
  const at=i=>pose&&pose[i].visibility>.48?[(pose[i].x*w)*scale,pose[i].y*h*scale]:null
  const angles=[-1,1].map((sign,k)=>{
   const arm=at(13+k),joint=at(11+k)
-  if(!arm||!joint)return .62
+  if(!arm||!joint)return .31
   const ax=arm[0]-joint[0],ay=arm[1]-joint[1]
-  return clamp(Math.atan2(ay*cs-ax*sn,sign*(ax*cs+ay*sn))-.78,-1.22,.86)
+  return clamp(Math.atan2(ay*cs-ax*sn,sign*(ax*cs+ay*sn))-.78,-1.22,.86)*.43
  })
  const hipA=at(23),hipB=at(24)
  const lean=hipA&&hipB?clamp(((hipA[0]+hipB[0])*.5/scale-cx*w+sn*height*h*.75)/span,-.48,.48):0
@@ -82,12 +82,12 @@ function drawFit(g,boxRect){
  const wide=adjustments.Width/100
  function vertex(u,v){
   const sign=u<.5?-1:1,d=Math.abs(u-.5),side=sign>0?1:0
-  const sleeve=smooth((d-.245)/.125)*(1-smooth((v-.48)/.12))
+  const sleeve=smooth((d-.31)/.12)*(1-smooth((v-.48)/.12))
   const a=angles[side]*sleeve,ca=Math.cos(a),sa=Math.sin(a)
-  const taper=1-.095*Math.sin(v*Math.PI)
-  const X=d*1.98*taper,Y=(v-.138)*length
-  const px=(.48+(X-.48)*ca-(Y+.055)*sa)*sign*wide
-  const py=-.055+(X-.48)*sa+(Y+.055)*ca
+  const taper=1-.04*Math.sin(v*Math.PI)
+  const X=d*2.02*taper,Y=(v-.138)*length-.079*(1-v)
+  const px=(.56+(X-.56)*ca-(Y+.055)*sa)*sign*wide
+  const py=-.055+(X-.56)*sa+(Y+.055)*ca
   const bend=lean*smooth(v*1.13)*(1-sleeve)
   const fold=.019*Math.sin(15*u+6*v+lean*4)*v*v
   return [(ox-x+span*(px*cs-(py+fold)*sn+bend))*scale,(oy-y+span*(px*sn+(py+fold)*cs))*scale,u,v]
@@ -177,7 +177,7 @@ function detect(){
   const a=pose[11],b=pose[12],cx=(a.x+b.x)/2,cy=(a.y+b.y)/2
   const span=Math.hypot((b.x-a.x)*w,(b.y-a.y)*h)
   const hips=(pose[23].y+pose[24].y)/2
-  const length=clamp((hips-cy)*h*1.37,span*1.51,span*1.87)
+  const length=clamp((hips-cy)*h*1.25,span*1.46,span*1.68)
   fit=[cx,cy,span/w,length/h,Math.atan2((b.y-a.y)*h,(b.x-a.x)*w)]
   note('Tracking shoulders, arms and waist. Stay front-facing for the best preview.')
  }
