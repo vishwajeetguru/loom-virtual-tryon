@@ -14,7 +14,7 @@ with sync_playwright() as p:
   assert not t.locator('#joyHost').count()
   t.click('#items button:nth-child(2)');t.click('#compare');t.click('#compare')
   t.set_input_files('#person','docs/model.jpg');t.wait_for_selector('#photo.active')
-  t.set_input_files('#topfile','docs/clay.png');t.get_by_text('Custom top loaded',exact=False).wait_for()
+  t.set_input_files('#topfile','docs/clay.png');t.wait_for_function("document.querySelectorAll('#items [aria-pressed=true]').length===0")
   with t.expect_download() as d:t.click('#save')
   assert d.value.path().stat().st_size>10000
  t.set_viewport_size({'width':390,'height':830})

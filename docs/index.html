@@ -8,25 +8,31 @@ section{position:relative}#guide{position:absolute;pointer-events:none;top:72px;
 #gpu p{font-size:13px;margin:9px 0}#gpu a{color:#2d5137;font-size:13px}
 #ai{width:100%;background:#233c2b;color:white;margin:5px 0 10px}
 #probe{padding:6px 12px}#ai:disabled{cursor:default}
+[hidden]{display:none!important}#dye{width:48px;height:34px;border:0;padding:0;cursor:pointer}#limit{grid-template-columns:72px 1fr}#fabricState{color:#2c5039;font-size:13px;margin:8px 0}#modes button{padding:9px 16px}#clothOptions{border-top:1px solid #d9d9ce;padding-top:12px}#modes{margin:5px 0}#view{touch-action:pan-y}body:has(#meshMode.active) #view{touch-action:none}
 </style>
-<header><strong id="brand">loom.</strong><small id="privacy">On-device • Lite</small></header>
+<header><strong id="brand">loom.</strong><small id="privacy">Private · On device</small></header>
 <main><section>
-<nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">AR camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas><div id="guide" hidden></div>
+<nav><button class="active" id="demo">Model</button><button id="photo">My photo</button><button id="live">Live camera</button></nav><canvas id="view" aria-label="Try-on mirror. Drag the clothing to align it."></canvas><div id="guide" hidden></div>
 <div class="tool"><button id="compare">Show original</button><button id="save">Save look ↓</button></div></section>
-<aside><b>LOOM 04 &nbsp; / &nbsp; Fitting studio</b><h1>Fitting room</h1><p>Choose a top. Stand back so the camera sees your waist and both arms.</p>
+<aside><b>LOOM 05 &nbsp; / &nbsp; Live fabric</b><h1>Fitting room</h1><p>Try a fabric on the shirt you’re wearing. The cut and sleeve length stay the same.</p>
+<div id="modes"><button id="fabricMode" class="active">Live fabric</button> <button id="meshMode">AR overlay</button></div>
 <div class="grid" id="items"></div>
 <button id="upload">＋ &nbsp; Add your own top</button>
 <p style="font-size:12px">Use a front-facing cutout or a flat lay on white.</p>
-<div id="gpu">
+<div id="clothOptions">
+<div class="row"><span>Solid colour</span><input aria-label="Fabric colour" type="color" id="dye" value="#274d3a"><button id="pattern">Use top pattern</button></div>
+<label id="limit">Hem limit<input aria-label="Hem limit" id="hem" type="range" min="40" max="100" value="100"></label>
+<p id="fabricState" role="status">Loading local AI…</p><button id="retry" hidden>Retry</button></div>
+<div id="gpu" hidden>
 <div class="row"><b>Live AI · Own server</b><button id="probe">Check GPU</button></div>
 <p id="gpuStatus" role="status">Checking availability…</p>
 <button id="ai" disabled>Start AI outfit change</button>
 <a href="https://github.com/vishwajeetguru/loom-virtual-tryon#run-your-own-gpu" target="_blank" rel="noopener">GPU setup instructions ↗</a>
-</div><div id="arControls"><div class="row"><b>AR adjustments</b><button id="reset">Reset</button></div>
+</div><div id="arControls" hidden><div class="row"><b>AR adjustments</b><button id="reset">Reset</button></div>
 <div id="controls"></div>
 <div class="row"><button id="track">Enable body tracking</button><small>AR estimate</small></div></div>
-<p id="note" role="status">Drag the top to position it. This preview estimates appearance only.</p>
+<p hidden id="note" role="status">Drag the top to position it. This preview estimates appearance only.</p>
 </aside></main>
 <input type=file hidden id="person" accept="image/png,image/jpeg,image/webp"><input type=file hidden id="topfile" accept="image/png,image/jpeg,image/webp">
 <video hidden muted playsinline id="cam"></video>
-<script src="studio.js?v=40"></script></html>
+<script src="studio.js?v=51"></script></html>

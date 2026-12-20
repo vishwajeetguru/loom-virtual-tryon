@@ -1,8 +1,8 @@
 # LOOM | Self-hosted video fitting room
 
-[Open the AR preview](https://vishwajeetguru.github.io/loom-virtual-tryon/)
+[Open Live Fabric](https://vishwajeetguru.github.io/loom-virtual-tryon/)
 
-GitHub Pages runs the local AR preview. Live AI uses your own JoyAI-Video-Edit worker. There is no public demo iframe, external inference API or subscription. The GPU service is separate from GitHub Pages. This is a single-user workstation setup. The model is upstream JoyAI, not a newly trained model. Results may change logos, faces, details and proportions.
+GitHub Pages runs Live Fabric by default. MediaPipe classifies clothing on your device. LOOM maps colour and textile samples onto those pixels, keeping the current shirt shape and its shadows. This can also affect trousers or other garments. Adjust Hem limit to protect the lower frame. The local model and runtime download from Google and jsDelivr. This mode needs no API key or server. Select AR overlay for the older geometry preview. Live AI uses your own JoyAI-Video-Edit worker. There is no public demo iframe, external inference API or subscription. The GPU service is separate from GitHub Pages. This is a single-user workstation setup. The model is upstream JoyAI, not a newly trained model. Results may change logos, faces, details and proportions.
 
 ## Run your own GPU
 

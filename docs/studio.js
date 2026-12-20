@@ -1,6 +1,6 @@
 'use strict'
 const $=id=>document.getElementById(id), view=$('view'), ctx=view.getContext('2d'),cam=$('cam'),params=new URLSearchParams(location.search)
-const note=t=>{if($('note').textContent!==t){$('note').textContent=t;$('guide').hidden=mode==='demo'||!!fit||!!ai||original;$('guide').textContent=t}}
+const note=t=>{if($('note').textContent!==t){$('note').textContent=t;$('guide').hidden=mode==='demo'||!!fit||!!ai||original||fabric;$('guide').textContent=t}}
 if(params.has('embed'))document.body.classList.add('embed')
 let mode='demo',model,source,shirt,original=false,fit=null,dx=0,dy=0,drag,tracker,tracking=false,previous=-1,last=0,stream,request=0,selected,ai=null
 const adjustments={}
@@ -133,6 +133,119 @@ function drawFit(g,boxRect){
  g.save();g.beginPath();g.rect(x,y,w,h);g.clip();g.drawImage(surface,x,y,w,h);g.restore()
 }
 
+// On-device clothing segmentation. No camera data leaves the browser.
+let fabric=true,segmenter,loadingFabric=false,flatColor='',lastFabric=-Infinity,cacheKey=null,previousBounds,frameTime=0
+const segmentInput=sheet(1,1),segCtx=segmentInput.getContext('2d',{willReadFrequently:true})
+const fabricLayer=sheet(1,1),layerCtx=fabricLayer.getContext('2d')
+let maskData,maskWidth,maskHeight,activeMask=false
+const sayFabric=t=>{if($('fabricState').textContent!==t)$('fabricState').textContent=t}
+function invalidateFabric(){
+ cacheKey=null;previousBounds=null;activeMask=false;lastFabric=-Infinity;frameTime=0
+}
+async function prepareFabric(){
+ if(segmenter||loadingFabric)return
+ loadingFabric=true;$('retry').hidden=true;sayFabric('Loading clothing recognition on this device…')
+ try{
+  const root='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304'
+  const {FilesetResolver,ImageSegmenter}=await import(root+'/vision_bundle.mjs')
+  const files=await FilesetResolver.forVisionTasks(root+'/wasm')
+  const modelAssetPath='https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'
+  const config={baseOptions:{modelAssetPath,delegate:'CPU'},runningMode:'IMAGE',outputCategoryMask:true,outputConfidenceMasks:false}
+  segmenter=await ImageSegmenter.createFromOptions(files,config)
+  invalidateFabric();render()
+ }catch(e){console.warn('Clothing model',e);$('retry').hidden=false;sayFabric('Model unavailable. Check internet access, then retry.')}
+ finally{loadingFabric=false}
+}
+function changeFabric(on){
+ fabric=on;invalidateFabric();clearPose();toggle(false)
+ $('fabricMode').classList.toggle('active',on);$('meshMode').classList.toggle('active',!on)
+ $('arControls').hidden=on;$('note').hidden=on;$('clothOptions').hidden=!on
+ $('guide').hidden=true;original=false;$('compare').textContent='Show original'
+ view.style.cursor=on?'default':'move'
+ if(on)prepareFabric();else if(!$('track').disabled)$('track').click()
+ render()
+}
+$('retry').onclick=()=>{segmenter?.close();segmenter=null;prepareFabric()}
+$('fabricMode').onclick=()=>changeFabric(true)
+$('meshMode').onclick=()=>changeFabric(false)
+$('dye').oninput=()=>{flatColor=$('dye').value;render()}
+$('pattern').onclick=()=>{flatColor='';render()}
+$('hem').oninput=()=>{invalidateFabric();render()}
+function captureMask(w,h){
+ const size=Math.min(1,432/Math.max(w,h))
+ const sw=Math.max(1,Math.round(w*size)),sh=Math.max(1,Math.round(h*size))
+ if(segmentInput.width!==sw||segmentInput.height!==sh){segmentInput.width=sw;segmentInput.height=sh}
+ segCtx.save()
+ if(mode==='live'){segCtx.translate(sw,0);segCtx.scale(-1,1)}
+ segCtx.drawImage(source,0,0,sw,sh);segCtx.restore()
+ segmenter.segment(segmentInput,result=>{
+  const m=result.categoryMask
+  maskWidth=m.width;maskHeight=m.height;maskData=m.getAsUint8Array().slice()
+ })
+ cacheKey=source
+}
+function dyeFabric(w,h){
+ const pixels=maskData,W=maskWidth,H=maskHeight
+ const rows=new Int32Array(H),cols=new Int32Array(W)
+ const cap=Math.floor(H*Number($('hem').value)/100)
+ let count=0
+ for(let j=0;j<cap;j++)for(let i=0;i<W;i++)if(pixels[j*W+i]===4){rows[j]++;cols[i]++;count++}
+ if(count<W*H*.014){previousBounds=null;activeMask=false;sayFabric('Show the front of your shirt in good light.');return}
+ const edge=(hist,dir)=>{
+  let i=dir===1?0:hist.length-1,n=0
+  while(i>=0&&i<hist.length){n+=hist[i];if(n>=count*.012)return i;i+=dir}
+  return i
+ }
+ const bounds=[edge(cols,1),edge(cols,-1),edge(rows,1),edge(rows,-1)]
+ if(previousBounds&&mode==='live')for(let n=0;n<4;n++)bounds[n]=bounds[n]*.65+previousBounds[n]*.35
+ previousBounds=bounds
+ const [left,right,top,bottom]=bounds,bw=Math.max(1,right-left),bh=Math.max(1,bottom-top)
+ const tex=texture(),solid=flatColor?flatColor.slice(1).match(/../g).map(c=>parseInt(c,16)):null
+ if(fabricLayer.width!==W||fabricLayer.height!==H){fabricLayer.width=W;fabricLayer.height=H}
+ layerCtx.drawImage(segmentInput,0,0,W,H)
+ const frame=layerCtx.getImageData(0,0,W,H),data=frame.data
+ const lum=k=>(data[k]*.27+data[k+1]*.61+data[k+2]*.12)
+ let luma=0
+ for(let n=0;n<cap*W;n++)if(pixels[n]===4)luma+=lum(n*4)
+ const mean=luma/count
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const n=y*W+x,k=n*4
+  if(y>=cap||pixels[n]!==4){data[k+3]=0;continue}
+  const light=lum(k),ratio=(light+24)/(mean+24),fold=clamp((ratio-1)*.75,-.52,.45)
+  const u=clamp((x-left)/bw),v=clamp((y-top)/bh)
+  const tx=Math.round(599*clamp(.22+u*.56+fold*.04,.2,.8))
+  const ty=Math.round(599*clamp(.14+v*.79+fold*.035,.12,.94))
+  let offset=(ty*600+tx)*4
+  if(tex[offset+3]<125)offset=(Math.max(175,ty)*600+tx)*4
+  const edge=(pixels[n-1]===4)+(pixels[n+1]===4)+(pixels[n+W]===4)+(pixels[n-W]===4)
+  for(let c=0;c<3;c++){
+   const color=solid?solid[c]:tex[offset+c]
+   data[k+c]=color*(1+fold)+Math.max(0,light-mean)*.09
+  }
+  data[k+3]=edge>=4?255:edge*57
+ }
+ layerCtx.putImageData(frame,0,0);activeMask=true
+ const now=performance.now()
+ if(mode!=='live'||now-frameTime>1100){
+  sayFabric(mode==='live'?'Live · Fabric mapped on your device':'Fabric mapped on your device')
+  frameTime=now
+ }
+}
+function renderFabric(g,x,y,w,h){
+ if(!segmenter)return
+ const now=performance.now(),live=mode==='live'
+ if(cacheKey!==source||!live||now-lastFabric>=49){
+  try{
+   if(cacheKey!==source||live)captureMask(source.videoWidth||source.width,source.videoHeight||source.height)
+   dyeFabric(w,h);lastFabric=now
+  }catch(error){
+   console.error('Fabric transfer',error);activeMask=false;segmenter.close();segmenter=null
+   sayFabric('Could not process this frame. Retry or use another picture.');$('retry').hidden=false;return
+  }
+ }
+ if(activeMask)g.drawImage(fabricLayer,x,y,w,h)
+}
+
 function render(){
  if(!source||!shirt||!view.width||!view.height)return
  const {x,y,w,h}=box(),g=ctx
@@ -142,11 +255,13 @@ function render(){
   g.drawImage(f,(view.width-f.width*s)/2,(view.height-f.height*s)/2,f.width*s,f.height*s);return
  }
  g.save();if(mode==='live'){g.translate(view.width,0);g.scale(-1,1)}g.drawImage(source,x,y,w,h);g.restore()
- if(original||ai||(!fit&&mode!=='demo'))return
+ if(original||ai)return
+ if(fabric)return renderFabric(g,x,y,w,h)
+ if(!fit&&mode!=='demo')return
  drawFit(g,{x,y,w,h})
 }
 new ResizeObserver(()=>{view.width=view.clientWidth*2;view.height=view.clientHeight*2;render()}).observe(view)
-view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,dx,dy]}
+view.onpointerdown=e=>{if(fabric||ai)return;view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,dx,dy]}
 view.onpointermove=e=>{if(!drag||!source)return;const {w,h}=box();dx=drag[2]+2*(e.clientX-drag[0])/w;dy=drag[3]+2*(e.clientY-drag[1])/h;render()}
 view.onlostpointercapture=()=>drag=null
 function compare(v){original=v;$('compare').textContent=v?'Show look':'Show original';render()}
@@ -192,7 +307,7 @@ $('track').onclick=async()=>{
  const {FilesetResolver,PoseLandmarker}=await import(root+'/vision_bundle.mjs')
  tracker=await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(window.localPose?".":root+"/wasm"),{baseOptions:{modelAssetPath:window.localPose?"pose.task":'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},runningMode:'IMAGE',numPoses:1})
  }
- if(!ai){toggle(true);detect();render()}
+ if(!ai&&!fabric){toggle(true);detect();render()}
  }catch(err){console.error('Pose tracking',err);clearPose();toggle(false);render();note('Tracking unavailable. Check your connection and retry.')}
  finally{$('track').disabled=false}
 }
@@ -208,11 +323,11 @@ function loop(t){
 function switchTo(id,img,forAI=false){
  stopAI();cancelAnimationFrame(request)
  if(id!=='live'){stream?.getTracks().forEach(t=>t.stop());cam.srcObject=null;stream=null}
- mode=id;source=img;clearPose();previous=-1;compare(false);reset()
+ mode=id;source=img;$('hem').value=id==='demo'?86:100;invalidateFabric();clearPose();previous=-1;compare(false);reset()
  for(const key of ['demo','photo','live'])$(key).classList.toggle('active',key===mode)
- $('live').textContent=id==='live'?'Stop camera':'AR camera'
+ $('live').textContent=id==='live'?'Stop camera':'Live camera'
  note(id==='demo'?'Drag the top to position it. Preview only, not a size prediction.':'Keep your torso visible. Enable tracking or drag the garment.')
- if(forAI){toggle(false);clearPose()}else if(tracking){try{detect();render()}catch{clearPose();toggle(false);render();note('Tracking paused. Retry body tracking.')}}else if(!ai&&!$('track').disabled&&id!=='demo')$('track').click()
+ if(forAI||fabric){toggle(false);clearPose();$('guide').hidden=true}else if(tracking){try{detect();render()}catch{clearPose();toggle(false);render();note('Tracking paused. Retry body tracking.')}}else if(!ai&&!$('track').disabled&&id!=='demo')$('track').click()
  if(id==='live')request=requestAnimationFrame(loop)
 }
 $('demo').onclick=()=>switchTo('demo',model)
@@ -227,7 +342,7 @@ async function startCamera(forAI=false){
 }
 $('live').onclick=()=>startCamera()
 window.addEventListener('pagehide',()=>{stopAI();stream?.getTracks().forEach(t=>t.stop())})
-function select(img,button){const restart=!!ai;stopAI();reset();shirt=img;selected=button;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false);if(restart)connectAI()}
+function select(img,button){const restart=!!ai;stopAI();flatColor='';shirt=img;selected=button;if(!fabric)reset();lastFabric=-Infinity;for(const b of $('items').children)b.setAttribute('aria-pressed',String(b===button));compare(false);if(restart)connectAI()}
 for(const [button,input] of [['photo','person'],['upload','topfile']]){
  $(button).onclick=()=>$(input).click()
  $(input).onchange=async e=>{
@@ -247,7 +362,7 @@ async function init(){
  button.onclick=()=>select(img,button)
  if(!shirt||params.get('sku')===product.id)select(img,button)
  }
- checkGPU(); if(!['127.0.0.1','localhost'].includes(location.hostname))$('track').click()
+ $('hem').value=86;checkGPU();changeFabric(true)
 }
 function garmentReference(){
  const ref=sheet(768,768),g=ref.getContext('2d')
@@ -265,11 +380,11 @@ function outfitPrompt(){
 let online=false,checking=false
 async function checkGPU(){
  if(checking||ai)return
- checking=true;online=false
+ $('gpu').hidden=false;checking=true;online=false
  const state=$('gpuStatus')
  $('ai').disabled=true
  try{
-  if(!['127.0.0.1','localhost'].includes(location.hostname)){
+  if(!['127.0.0.1','localhost'].includes(location.hostname)){$('gpu').hidden=true;
    state.textContent='AI offline · Open your own running LOOM server to change outfits. This page has AR only.'
    $('probe').hidden=true
    return
@@ -291,7 +406,7 @@ function stopAI(reason){
  const job=ai;ai=null;clearInterval(job.timer);clearTimeout(job.timeout);clearInterval(job.ping)
  if(job.ws.readyState===1)job.send({type:'stop'})
  job.ws.close();job.frame?.close()
- $('privacy').textContent='On-device preview';$('ai').textContent='Start AI outfit change';$('arControls').hidden=false;$('save').disabled=false
+ $('privacy').textContent='On-device preview';$('ai').textContent='Start AI outfit change';$('arControls').hidden=fabric;$('clothOptions').hidden=!fabric;$('modes').hidden=false;$('note').hidden=fabric;$('save').disabled=false
  note(reason||'AI stopped.');render();if(reason&&mode==='live'){switchTo('demo',model);note(reason);checkGPU()}
 }
 $('ai').onclick=async()=>{
@@ -302,7 +417,7 @@ $('ai').onclick=async()=>{
  try{if(await startCamera(true))connectAI()}finally{$('ai').disabled=false}
 }
 function connectAI(){
- compare(false);clearPose();toggle(false);$('arControls').hidden=true;$('save').disabled=true
+ compare(false);clearPose();toggle(false);$('arControls').hidden=true;$('clothOptions').hidden=true;$('modes').hidden=true;$('note').hidden=false;$('save').disabled=true
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws')
  const send=msg=>ws.send(JSON.stringify({session_id:'1',...msg}))
  const job=ai={ws,send};$('guide').hidden=true;let seq=0,recv=0,busy=false,decoding=false
